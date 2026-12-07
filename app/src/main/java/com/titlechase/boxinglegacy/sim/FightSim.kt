@@ -9,6 +9,8 @@ import com.titlechase.boxinglegacy.model.FightOutcome
 import com.titlechase.boxinglegacy.model.FightSession
 import com.titlechase.boxinglegacy.model.FightStrategy
 import com.titlechase.boxinglegacy.model.Fighter
+import com.titlechase.boxinglegacy.model.JUDGE_POOL
+import com.titlechase.boxinglegacy.model.Judge
 import com.titlechase.boxinglegacy.model.Opponent
 import com.titlechase.boxinglegacy.model.RoundResult
 import com.titlechase.boxinglegacy.model.StaffLevel

@@ -1602,8 +1602,8 @@ class GameViewModel : ViewModel() {
         return true
     }
 
-    /** One-line summaries of slots 1-3 (or null when empty). */
-    fun listSaves(context: Context): List<SaveManager.SaveInfo?> {
+    /** One-line summaries of the filled save slots (empty slots omitted). */
+    fun listSaves(context: Context): List<SaveManager.SaveInfo> {
         return SaveManager.listSaves(context)
     }
 
