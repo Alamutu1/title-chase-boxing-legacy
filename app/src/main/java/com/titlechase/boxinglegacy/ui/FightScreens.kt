@@ -1,5 +1,6 @@
 package com.titlechase.boxinglegacy.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +43,7 @@ import com.titlechase.boxinglegacy.model.Difficulty
 import com.titlechase.boxinglegacy.model.FightSession
 import com.titlechase.boxinglegacy.model.FightStrategy
 import com.titlechase.boxinglegacy.model.Opponent
+import com.titlechase.boxinglegacy.model.ScheduledFight
 import com.titlechase.boxinglegacy.model.StaffLevel
 import com.titlechase.boxinglegacy.model.Style
 import com.titlechase.boxinglegacy.model.WeighInChoice
@@ -48,6 +51,7 @@ import com.titlechase.boxinglegacy.model.experienceLabel
 import com.titlechase.boxinglegacy.model.managerBadge
 import com.titlechase.boxinglegacy.model.purseFor
 import com.titlechase.boxinglegacy.model.roundsForRank
+import com.titlechase.boxinglegacy.state.GameSettings
 import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.GoldButton
 import com.titlechase.boxinglegacy.ui.theme.MenuButton
@@ -696,11 +700,55 @@ fun StrategyScreen(
     val round = session.currentRound + 1
     var showStats by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
+    // First-fight coach tip: once only, one tap to dismiss, never
+    // shown again. The live fight screen has its own matching tip.
+    val context = LocalContext.current
+    var showCoachTip by remember {
+        mutableStateOf(!GameSettings.hasSeenCoachStrategy(context))
+    }
     ScreenScaffold(section = SectionId.FIGHT, onBack = onBack) {
         SectionHeader(
             section = SectionId.FIGHT,
             title = "Round $round of ${session.totalRounds} Strategy"
         )
+
+        if (showCoachTip) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = NavySurface),
+                border = BorderStroke(1.dp, Gold)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "🥊 COACH'S FIRST WORD",
+                        color = Gold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Pick how you fight this round — your " +
+                            "corner will tell you what works",
+                        color = TextPrimary,
+                        fontSize = 14.sp
+                    )
+                    TextButton(
+                        onClick = {
+                            GameSettings.setCoachStrategySeen(context)
+                            showCoachTip = false
+                        }
+                    ) {
+                        Text(
+                            text = "Got it",
+                            color = Gold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
         // From your corner: the trainer's word, the weak spot, how
@@ -732,6 +780,16 @@ fun StrategyScreen(
                         color = Color(0xFF66BB6A),
                         fontSize = 14.sp,
                         fontStyle = FontStyle.Italic
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    // The corner advice quotes the scouting report:
+                    // the same plan the trainer wrote up before
+                    // fight week, so the two screens never disagree.
+                    Text(
+                        text = "From the scouting report: " +
+                            scoutingPlan(opponent),
+                        color = TextPrimary,
+                        fontSize = 14.sp
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -1148,6 +1206,199 @@ fun CornerScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * The booked fight, in detail: who, when, where, what is on the
+ * line, the trainer's scouting report, and — for an ordinary fight
+ * in fight week — the choice to simulate it instead of fighting it
+ * round by round.
+ *
+ * SIMULATE RULES (enforced here and again in the ViewModel, so the
+ * button can never be the only guard): a fight can be simulated
+ * ONLY when it is an ordinary fight — no belts on the line, no real
+ * bad blood — and only in fight week, when it is due. Title fights,
+ * rivalry fights and mandatory defences are always fought, never
+ * simulated: a defence carries belts (beltsAtStake is non-empty),
+ * a rivalry carries bad blood of 30 or more, and Champions
+ * Tournament fights are never booked as scheduled fights at all —
+ * they are settled inside Advance Month. When the option cannot be
+ * shown safely, it is hidden, never guessed at.
+ */
+@Composable
+fun FightDetailScreen(
+    career: CareerState,
+    fight: ScheduledFight,
+    opponent: Opponent,
+    badBlood: Int,
+    onScouting: () -> Unit,
+    onSimulate: () -> Unit,
+    onFightWeek: () -> Unit,
+    onBack: () -> Unit
+) {
+    val isFightWeek = fight.monthKey() <= career.year * 12 + career.month
+    val isTitleFight = fight.beltsAtStake.isNotEmpty()
+    val isRivalry = badBlood >= 30
+    val canSimulate = !isTitleFight && !isRivalry && isFightWeek &&
+        fight.tournamentTag == null
+    var confirmSimulate by remember { mutableStateOf(false) }
+
+    ScreenScaffold(section = SectionId.FIGHT, onBack = onBack) {
+        SectionHeader(section = SectionId.FIGHT, title = "Fight Details")
+
+        Spacer(modifier = Modifier.height(16.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NavySurface)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "vs #${opponent.rank} ${opponent.name}",
+                    color = TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (opponent.nickname.isNotBlank()) {
+                    Text(
+                        text = "\"${opponent.nickname}\"",
+                        color = TextSecondary,
+                        fontSize = 14.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Record: ${opponent.recordText()} • " +
+                        "${opponent.style.displayName}",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = fight.dateLine(),
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = fight.countdown(career.month, career.year),
+                    color = Gold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (isTitleFight) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "🏆 Belts on the line: " +
+                            fight.beltsAtStake.joinToString(", "),
+                        color = Gold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (isRivalry) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "🔥 Grudge fight — bad blood $badBlood",
+                        color = Color(0xFFFF5252),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        MenuButton(
+            label = "📋 Trainer's Scouting Report",
+            onClick = onScouting
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+        if (isTitleFight || isRivalry) {
+            Text(
+                text = if (isTitleFight) {
+                    "A title fight is always fought, never simulated. " +
+                        "Belts are won in the ring."
+                } else {
+                    "A grudge fight is always fought, never " +
+                        "simulated. This one is personal."
+                },
+                color = TextSecondary,
+                fontSize = 14.sp
+            )
+        } else if (!isFightWeek) {
+            Text(
+                text = "Simulating is offered in fight week, when " +
+                    "the fight is due — until then, train for it.",
+                color = TextSecondary,
+                fontSize = 14.sp
+            )
+        } else if (canSimulate) {
+            if (!confirmSimulate) {
+                Text(
+                    text = "Short on time? You can choose to simulate " +
+                        "this one instead of fighting it round by round.",
+                    color = TextSecondary,
+                    fontSize = 14.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                MenuButton(
+                    label = "⏩ SIMULATE THIS FIGHT",
+                    onClick = { confirmSimulate = true }
+                )
+            } else {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = NavySurface
+                    ),
+                    border = BorderStroke(1.dp, Gold)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Simulate it?",
+                            color = Gold,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "You are choosing to skip fighting " +
+                                "this one. The result is worked out " +
+                                "from the real numbers — your man and " +
+                                "his, round by round, without you " +
+                                "picking the plans — and it counts " +
+                                "just the same: purse, rank and record.",
+                            color = TextPrimary,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GoldButton(
+                                text = "Yes, simulate it",
+                                onClick = onSimulate,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MenuButton(
+                                label = "No, I'll fight it",
+                                onClick = { confirmSimulate = false },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isFightWeek) {
+            Spacer(modifier = Modifier.height(16.dp))
+            GoldButton(
+                text = "⚖️ WEIGH IN — FIGHT TONIGHT",
+                onClick = onFightWeek,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

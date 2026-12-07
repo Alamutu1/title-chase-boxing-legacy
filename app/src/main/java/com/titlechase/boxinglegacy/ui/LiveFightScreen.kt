@@ -15,8 +15,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +40,7 @@ import com.titlechase.boxinglegacy.model.Style
 import com.titlechase.boxinglegacy.sim.staminaLabel
 import com.titlechase.boxinglegacy.state.CommentarySpeed
 import com.titlechase.boxinglegacy.state.GameSettings
+import com.titlechase.boxinglegacy.state.Haptics
 import com.titlechase.boxinglegacy.state.SoundEffects
 import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.GoldButton
@@ -92,8 +96,21 @@ fun LiveFightScreen(
     // reads the sound volume, not the music toggle).
     LaunchedEffect(shownCount) {
         if (shownCount > 0 && shownCount <= lines.size) {
-            if (lines[shownCount - 1].action == FightAction.BELL) {
-                SoundEffects.playBell(context)
+            val line = lines[shownCount - 1]
+            when (line.action) {
+                FightAction.BELL -> {
+                    SoundEffects.playBell(context)
+                    Haptics.bell(context)
+                }
+                FightAction.KNOCKDOWN -> Haptics.knockdown(context)
+                FightAction.KNOCKOUT, FightAction.TKO ->
+                    Haptics.knockout(context)
+                FightAction.HOOK, FightAction.UPPERCUT, FightAction.CROSS,
+                FightAction.COMBINATION, FightAction.COUNTER,
+                FightAction.BODY_SHOT -> {
+                    if (line.big) Haptics.heavyPunch(context)
+                }
+                else -> {}
             }
         }
     }
@@ -161,6 +178,49 @@ fun LiveFightScreen(
         }
         Spacer(modifier = Modifier.height(12.dp))
 
+    // First-fight coach tip: once only, one tap to dismiss, never
+    // shown again. The strategy screen has its own matching tip.
+    var showCoachTip by remember {
+        mutableStateOf(!GameSettings.hasSeenCoachFight(context))
+    }
+    if (showCoachTip) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NavySurface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Gold)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "🥊 COACH'S FIRST WORD",
+                    color = Gold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Watch the log and your stamina — the crowd " +
+                        "roars when something big lands",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+                TextButton(
+                    onClick = {
+                        GameSettings.setCoachFightSeen(context)
+                        showCoachTip = false
+                    }
+                ) {
+                    Text(
+                        text = "Got it",
+                        color = Gold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+
         // Speed controls (remembered) and pause/resume. Compact
         // labels fit all six speeds on one row mid-fight.
         Row(
@@ -217,19 +277,28 @@ fun LiveFightScreen(
         // v2: during a count, a big number overlays the canvas. The
         // digit is parsed from the very line the log is showing at
         // this moment (lines[shownCount - 1]), so the number and the
-        // log can never disagree. It disappears on the next non-COUNT
-        // line, and grows as the count climbs: gold when the opponent
-        // is down, red when the player is down.
+        // log can never disagree. It stays up through the RISING
+        // lines too (the man trying to get up is still being counted),
+        // and disappears on the next non-count line, and grows as the
+        // count climbs: gold when the opponent is down, red when the
+        // player is down.
         val lastLine = lines.take(shownCount).lastOrNull()
         Box(modifier = Modifier.fillMaxWidth()) {
             FightView2D(
-                playerHealth = session.playerStamina,
-                oppHealth = session.oppStamina,
+                playerHealth = session.playerHealth,
+                oppHealth = session.oppHealth,
                 lastLine = lastLine,
                 playerName = playerName,
-                oppName = session.opponent.name
+                oppName = session.opponent.name,
+                // v2 visuals: the round strategy sets the distance,
+                // and stamina moves the men (a tired man backs away).
+                strategy = session.currentStrategy,
+                playerStamina = session.playerStamina,
+                oppStamina = session.oppStamina
             )
-            if (lastLine?.action == FightAction.COUNT) {
+            if (lastLine?.action == FightAction.COUNT ||
+                lastLine?.action == FightAction.RISING
+            ) {
                 val countNumber = lastLine.text
                     .filter { it.isDigit() }.toIntOrNull() ?: 0
                 Column(

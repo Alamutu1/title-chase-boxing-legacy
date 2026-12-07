@@ -1,6 +1,7 @@
 package com.titlechase.boxinglegacy.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.data.flagEmoji
 import com.titlechase.boxinglegacy.model.CareerState
 import com.titlechase.boxinglegacy.model.FightMethod
+import com.titlechase.boxinglegacy.model.ScheduledFight
 import com.titlechase.boxinglegacy.model.FightRecord
 import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.ui.theme.Gold
@@ -65,10 +67,11 @@ private enum class CareerTab(val label: String) {
 fun CareerScreen(
     career: CareerState,
     world: WorldState,
-    upcomingOpponent: String?,
     onRetire: () -> Unit,
     onRetireAndCreateNew: () -> Unit,
-    onBack: () -> Unit
+    onOpenFighter: (String) -> Unit = {},
+    onBack: () -> Unit,
+    onCallOffFight: (ScheduledFight) -> Unit = {}
 ) {
     var selectedTab by remember { mutableStateOf(CareerTab.FIGHTS) }
     val fighter = career.fighter
@@ -111,6 +114,25 @@ fun CareerScreen(
                     value = record.draws.toString(),
                     color = Color(0xFF616161),
                     modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Your full profile: attributes, traits, earnings, last five.
+            Button(
+                onClick = { onOpenFighter(fighter.name) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NavySurface,
+                    contentColor = Gold
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = "VIEW MY FULL PROFILE →",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
                 )
             }
 
@@ -225,31 +247,77 @@ fun CareerScreen(
 
             when (selectedTab) {
                 CareerTab.FIGHTS -> {
-                    if (upcomingOpponent != null) {
-                        Text(
-                            text = "📅 UPCOMING FIGHT",
-                            color = Gold,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "vs $upcomingOpponent — the fight is " +
-                                "booked. Head to Fight Night when you " +
-                                "are ready.",
-                            color = TextPrimary,
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                    } else {
+                    // v2 scheduling: the booked fights, earliest
+                    // first, each with its date, venue and countdown.
+                    // A fight is never today — it is always ahead.
+                    Text(
+                        text = "📅 SCHEDULED FIGHTS",
+                        color = Gold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val booked = career.scheduledFights
+                        .sortedBy { it.monthKey() }
+                    if (booked.isEmpty()) {
                         Text(
                             text = "No fight scheduled — arrange one from " +
                                 "the dashboard.",
                             color = TextSecondary,
                             fontSize = 14.sp
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
+                    } else {
+                        for (fight in booked) {
+                            val isWeek = fight.monthKey() <=
+                                career.year * 12 + career.month
+                            Text(
+                                text = "vs ${fight.opponentName} " +
+                                    "(${fight.opponentRecord})",
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    onOpenFighter(fight.opponentName)
+                                }
+                            )
+                            Text(
+                                text = fight.dateLine() + " · " +
+                                    fight.countdown(
+                                        career.month, career.year
+                                    ) +
+                                    if (fight.beltsAtStake.isNotEmpty()) {
+                                        " · 🏆 " +
+                                            fight.beltsAtStake.joinToString(", ")
+                                    } else {
+                                        ""
+                                    } +
+                                    if (fight.tournamentTag != null) {
+                                        " · 🏆 TOURNAMENT BOUT"
+                                    } else {
+                                        ""
+                                    },
+                                color = if (isWeek) Gold else TextSecondary,
+                                fontSize = 13.sp
+                            )
+                            // v2: call a booked fight off. Fight week
+                            // is fought, not called off — the
+                            // weigh-in handles that. Calling off a
+                            // tournament bout forfeits the competition.
+                            if (!isWeek) {
+                                OutlinedButton(
+                                    onClick = { onCallOffFight(fight) }
+                                ) {
+                                    Text(
+                                        text = "Call off",
+                                        fontSize = 13.sp,
+                                        color = Color(0xFFFF5252)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "🕐 RECENT FIGHTS",
                         color = Gold,
@@ -267,7 +335,7 @@ fun CareerScreen(
                         )
                     } else {
                         for (fight in recent) {
-                            FightHistoryRow(fight = fight)
+                            FightHistoryRow(fight = fight, onOpenFighter = onOpenFighter)
                             Spacer(modifier = Modifier.height(6.dp))
                         }
                     }
@@ -298,7 +366,7 @@ fun CareerScreen(
                         )
                     } else {
                         for (fight in career.fightHistory.reversed()) {
-                            FightHistoryRow(fight = fight)
+                            FightHistoryRow(fight = fight, onOpenFighter = onOpenFighter)
                             Spacer(modifier = Modifier.height(6.dp))
                         }
                     }
@@ -350,7 +418,12 @@ fun CareerScreen(
                             val rosterRank = world.fighters.indexOfFirst {
                                 it.name == rivalry.opponentName
                             } + 1
-                            SectionCard(section = SectionId.DASHBOARD) {
+                            SectionCard(
+                                section = SectionId.DASHBOARD,
+                                modifier = Modifier.clickable {
+                                    onOpenFighter(rivalry.opponentName)
+                                }
+                            ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (roster != null) {
                                         Text(
@@ -505,7 +578,10 @@ private fun RecordBox(
 }
 
 @Composable
-private fun FightHistoryRow(fight: FightRecord) {
+private fun FightHistoryRow(
+    fight: FightRecord,
+    onOpenFighter: (String) -> Unit = {}
+) {
     val resultColor = when (fight.result) {
         "W" -> Color(0xFF66BB6A)
         "L" -> Color(0xFFFF5252)
@@ -530,7 +606,10 @@ private fun FightHistoryRow(fight: FightRecord) {
                 text = fight.opponentName,
                 color = TextPrimary,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable {
+                    onOpenFighter(fight.opponentName)
+                }
             )
             Text(
                 text = "$method · ${monthName(fight.month)} ${fight.year}",

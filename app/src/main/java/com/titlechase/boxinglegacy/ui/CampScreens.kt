@@ -50,7 +50,9 @@ fun TrainingCampScreen(
     career: CareerState,
     opponentStyle: Style?,
     onRunCamp: (CampFocus, CampLength, Style?, Int?) -> CampResult?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** v2 scheduling: the man this camp is building towards. */
+    opponentName: String? = null
 ) {
     var focus by remember { mutableStateOf(CampFocus.POWER) }
     var length by remember { mutableStateOf(CampLength.FOUR_WEEKS) }
@@ -62,6 +64,16 @@ fun TrainingCampScreen(
         SectionHeader(section = SectionId.TRAINING, title = "Training Camp")
 
         Spacer(modifier = Modifier.height(16.dp))
+        // v2 scheduling: the camp is FOR someone — say who.
+        if (opponentName != null) {
+            Text(
+                text = "🥊 Preparing for $opponentName",
+                color = Color(0xFFFF8A3D),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
         Text(
             text = "One camp per month. Longer camps give more, but tire " +
                 "you out and risk injury. A sparring partner who fights " +
@@ -233,7 +245,7 @@ fun TrainingCampScreen(
                     text = if (career.campDoneThisMonth) {
                         "Camp already done this month"
                     } else if (career.cash < length.cost) {
-                        "Not enough cash ($${length.cost} needed)"
+                        "Can't afford — $${length.cost}"
                     } else {
                         "Start camp — $${length.cost}"
                     }

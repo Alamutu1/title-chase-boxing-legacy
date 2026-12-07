@@ -26,14 +26,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.AttributeKey
 import com.titlechase.boxinglegacy.model.CareerState
+import com.titlechase.boxinglegacy.model.CupStage
 import com.titlechase.boxinglegacy.model.EntranceMusic
 import com.titlechase.boxinglegacy.model.EntranceStyle
 import com.titlechase.boxinglegacy.model.HALL_OF_FAME_THRESHOLD
 import com.titlechase.boxinglegacy.model.MAJOR_BELTS
+import com.titlechase.boxinglegacy.model.NationsStage
 import com.titlechase.boxinglegacy.model.PostCareerMode
 import com.titlechase.boxinglegacy.model.Promoter
 import com.titlechase.boxinglegacy.model.RosterFighter
+import com.titlechase.boxinglegacy.model.TournamentStage
+import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.model.legacyScore
+import com.titlechase.boxinglegacy.sim.bestFromCountry
 import com.titlechase.boxinglegacy.state.SaveManager
 import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.GoldButton
@@ -85,22 +90,58 @@ private fun InfoCard(title: String, lines: List<String>) {
     }
 }
 
-/** Competitions: the belts, the tournament, the cup and the Nations Cup. */
+/**
+ * Competitions: the belts, the tournament, the cup and the Nations Cup.
+ *
+ * v2 call-ups: nothing here is auto-played any more. Every card says,
+ * in plain words, what is coming, when it runs, whether the player
+ * is eligible, and what he needs to do — enter the cup, answer the
+ * invite, answer the call-up. Tournament bouts are real fights: one
+ * per month, booked like any other fight and fought on Fight Night.
+ * A tournament bout whose month passes unfought is forfeited.
+ */
 @Composable
 fun CompetitionsScreen(
     career: CareerState,
-    onBack: () -> Unit
+    world: WorldState,
+    onBack: () -> Unit,
+    onEnterCup: () -> Unit = {},
+    onAcceptTournament: () -> Unit = {},
+    onDeclineTournament: () -> Unit = {},
+    onAcceptNations: () -> Unit = {},
+    onDeclineNations: () -> Unit = {}
 ) {
     val comp = career.competitions
+    val month = career.month
+    val year = career.year
+    // The next tournament bout already on the books, if any.
+    val nextTournamentBout = career.scheduledFights
+        .filter { it.tournamentTag != null }
+        .minByOrNull { it.monthKey() }
     M5Column(section = SectionId.COMPETITIONS, title = "Competitions", onBack = onBack) {
         Text(
             text = "The belts run all year. The Knockout Cup runs " +
                 "January to March, the Champions Tournament May to July, " +
                 "and the Nations Cup November to December every 2 years. " +
-                "One competition a month, so you can plan your year.",
+                "One competition a month, so you can plan your year — " +
+                "and never two tournament fights in the same month.",
             color = TextSecondary,
             fontSize = 14.sp
         )
+        if (nextTournamentBout != null) {
+            InfoCard(
+                "YOUR NEXT TOURNAMENT BOUT",
+                listOf(
+                    "vs ${nextTournamentBout.opponentName} " +
+                        "(${nextTournamentBout.opponentRecord})",
+                    nextTournamentBout.dateLine() + " · " +
+                        nextTournamentBout.countdown(month, year),
+                    "Fight it on Fight Night, like any other bout. " +
+                        "If the month passes without the fight, " +
+                        "you forfeit that round."
+                )
+            )
+        }
         val beltLines = mutableListOf<String>()
         if (comp.undisputed) {
             beltLines += "UNDISPUTED CHAMPION — all four major belts!"
@@ -117,31 +158,216 @@ fun CompetitionsScreen(
                 .joinToString(", ") { it.displayName }
                 .ifBlank { "none — you hold them all" }
         InfoCard("THE BELTS", beltLines)
-        InfoCard(
-            "CHAMPIONS TOURNAMENT",
-            listOf(
-                "Status: ${comp.tournament.stage.displayName}",
-                "Wins: ${comp.tournamentWins} tournament(s) won",
-                "Group wins this year: ${comp.tournament.groupWins}",
-                comp.tournament.note
-            ).filter { it.isNotBlank() }
-        )
-        InfoCard(
-            "KNOCKOUT CUP",
-            listOf(
-                "Status: ${comp.cup.stage.displayName}",
-                "Wins: ${comp.cupWins} cup(s) won",
-                comp.cup.note
-            ).filter { it.isNotBlank() }
-        )
-        InfoCard(
-            "NATIONS CUP",
-            listOf(
-                "Status: ${comp.nations.stage.displayName}",
-                "Wins: ${comp.nationsWins} Nations Cup(s) won",
-                comp.nations.note
-            ).filter { it.isNotBlank() }
-        )
+
+        // ---- Champions Tournament: May-July, top 8, invited in April.
+        val tournamentLines = mutableListOf<String>()
+        tournamentLines += "Runs May to July. Two group bouts " +
+            "(May, June), then the final in July. Win both group " +
+            "bouts to reach the final. Winner takes \$5,000."
+        when (comp.tournament.stage) {
+            TournamentStage.INVITED -> {
+                tournamentLines += "⭐ YOU ARE INVITED. The top 8 " +
+                    "get the call in April, and you are ranked " +
+                    "#${career.rank}. Accept to enter, or turn it " +
+                    "down — turning it down costs nothing."
+            }
+            TournamentStage.GROUP -> {
+                tournamentLines += "You are in. Group bouts fought: " +
+                    "${comp.tournament.groupBouts} of 2. Group wins: " +
+                    "${comp.tournament.groupWins}."
+            }
+            TournamentStage.SEMI -> {
+                tournamentLines += "Through the group — semi-final next."
+            }
+            TournamentStage.FINAL -> {
+                tournamentLines += "Into the July final. One more win " +
+                    "and you are Champion of Champions."
+            }
+            TournamentStage.WON -> {
+                tournamentLines += "🏆 Champion of Champions " +
+                    "${comp.tournament.year}. " +
+                    "Wins: ${comp.tournamentWins} tournament(s) won."
+            }
+            TournamentStage.OUT -> {
+                tournamentLines += "Out of this year's tournament. " +
+                    "Wins: ${comp.tournamentWins} tournament(s) won."
+            }
+            TournamentStage.NOT_ENTERED -> {
+                tournamentLines += if (month < 4) {
+                    if (career.rank <= 8) {
+                        "Invites go out in April to the top 8. You " +
+                            "are ranked #${career.rank} — expect the " +
+                            "call when April comes."
+                    } else {
+                        "Invites go out in April to the top 8. You " +
+                            "are ranked #${career.rank} — climb into " +
+                            "the top 8 before April to get the call."
+                    }
+                } else if (comp.tournament.year == year) {
+                    "Not in this year's tournament. " +
+                        "Wins: ${comp.tournamentWins} tournament(s) won."
+                } else {
+                    "Invites go out in April to the top 8. " +
+                        "Wins: ${comp.tournamentWins} tournament(s) won."
+                }
+            }
+        }
+        if (comp.tournament.note.isNotBlank()) {
+            tournamentLines += comp.tournament.note
+        }
+        InfoCard("CHAMPIONS TOURNAMENT", tournamentLines)
+        if (comp.tournament.stage == TournamentStage.INVITED) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GoldButton(
+                    text = "Accept the invite",
+                    onClick = onAcceptTournament,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = onDeclineTournament,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(text = "Turn it down")
+                }
+            }
+        }
+
+        // ---- Knockout Cup: Jan-Mar, open to anyone, enter in January.
+        val cupLines = mutableListOf<String>()
+        cupLines += "Runs January to March. Quarter-final in " +
+            "January, semi-final in February, final in March. " +
+            "Open to everyone, any rank. One loss and you are out. " +
+            "Winner takes \$3,000."
+        when (comp.cup.stage) {
+            CupStage.NOT_ENTERED -> {
+                cupLines += if (month == 1) {
+                    "Entries are open right now. Tap below to enter " +
+                        "this year's cup — your quarter-final is " +
+                        "booked for this month."
+                } else {
+                    "Entries open in January. Come back then to sign up."
+                }
+            }
+            CupStage.ROUND_1 -> {
+                cupLines += "You are in — opening round to fight."
+            }
+            CupStage.QUARTER -> {
+                cupLines += "Quarter-final to fight. Win it and the " +
+                    "semi-final is booked for February."
+            }
+            CupStage.SEMI -> {
+                cupLines += "Semi-final to fight. Win it and the " +
+                    "final is booked for March."
+            }
+            CupStage.FINAL -> {
+                cupLines += "Into the March final. One more win and " +
+                    "the cup is yours."
+            }
+            CupStage.WON -> {
+                cupLines += "🏆 Cup winner ${comp.cup.year}. " +
+                    "Wins: ${comp.cupWins} cup(s) won."
+            }
+            CupStage.OUT -> {
+                cupLines += "Out of this year's cup. " +
+                    "Wins: ${comp.cupWins} cup(s) won."
+            }
+        }
+        if (comp.cup.note.isNotBlank()) {
+            cupLines += comp.cup.note
+        }
+        InfoCard("KNOCKOUT CUP", cupLines)
+        if (month == 1 && comp.cup.stage == CupStage.NOT_ENTERED) {
+            GoldButton(
+                text = "Enter the Knockout Cup",
+                onClick = onEnterCup,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // ---- Nations Cup: Nov-Dec, even years, called up in October.
+        val bestCountryman = bestFromCountry(
+            world.fighters, career.fighter.countryCode, 1, year
+        ).firstOrNull()
+        val bestCountrymanRank = bestCountryman
+            ?.let { world.rankOf(it.name) }
+        val isBestFromCountry = bestCountrymanRank == null ||
+            career.rank <= bestCountrymanRank
+        val nationsLines = mutableListOf<String>()
+        nationsLines += "Runs November to December, every 2 years. " +
+            "You fight one bout a month and your two countrymen " +
+            "fight theirs — the team needs 2 wins out of 3 to go " +
+            "through. Winners take \$4,000."
+        when (comp.nations.stage) {
+            NationsStage.CALLED_UP -> {
+                nationsLines += "⭐ YOUR COUNTRY HAS CALLED YOU UP. " +
+                    "You are the best-ranked fighter from " +
+                    "${career.fighter.country}, so the call-up is " +
+                    "yours. Accept to play, or turn it down."
+            }
+            NationsStage.GROUP -> {
+                nationsLines += "You are in the squad. Semi-final " +
+                    "in November, final in December if the team " +
+                    "goes through."
+            }
+            NationsStage.FINAL -> {
+                nationsLines += "Into the December final. Win it " +
+                    "with the team and the cup comes home."
+            }
+            NationsStage.WON -> {
+                nationsLines += "🏆 World champions " +
+                    "${comp.nations.year}. " +
+                    "Wins: ${comp.nationsWins} Nations Cup(s) won."
+            }
+            NationsStage.OUT -> {
+                nationsLines += "Out of this year's Nations Cup. " +
+                    "Wins: ${comp.nationsWins} Nations Cup(s) won."
+            }
+            NationsStage.NOT_ENTERED -> {
+                nationsLines += if (year % 2 != 0) {
+                    "No Nations Cup this year — it runs every 2 years, " +
+                        "next in ${year + 1}."
+                } else if (month < 10) {
+                    if (isBestFromCountry) {
+                        "Call-ups go out in October to the " +
+                            "best-ranked fighter from each country. " +
+                            "You are the best-ranked fighter from " +
+                            "${career.fighter.country} — expect the " +
+                            "call when October comes."
+                    } else {
+                        "Call-ups go out in October to the " +
+                            "best-ranked fighter from each country. " +
+                            "${bestCountryman?.name ?: "Another fighter"} " +
+                            "is ranked ahead of you for " +
+                            "${career.fighter.country} " +
+                            "(#${bestCountrymanRank ?: "?"} vs your " +
+                            "#${career.rank}) — outrank him before " +
+                            "October to take the call-up."
+                    }
+                } else {
+                    "Not in this year's Nations Cup. " +
+                        "Wins: ${comp.nationsWins} Nations Cup(s) won."
+                }
+            }
+        }
+        if (comp.nations.note.isNotBlank()) {
+            nationsLines += comp.nations.note
+        }
+        InfoCard("NATIONS CUP", nationsLines)
+        if (comp.nations.stage == NationsStage.CALLED_UP) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GoldButton(
+                    text = "Answer the call-up",
+                    onClick = onAcceptNations,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = onDeclineNations,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(text = "Turn it down")
+                }
+            }
+        }
     }
 }
 

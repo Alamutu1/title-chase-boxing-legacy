@@ -1,5 +1,6 @@
 package com.titlechase.boxinglegacy.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,9 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +44,7 @@ import com.titlechase.boxinglegacy.data.startingWeightLbs
 import com.titlechase.boxinglegacy.data.talentLabel
 import com.titlechase.boxinglegacy.model.Ability
 import com.titlechase.boxinglegacy.model.AttributeKey
+import com.titlechase.boxinglegacy.model.Attributes
 import com.titlechase.boxinglegacy.model.Difficulty
 import com.titlechase.boxinglegacy.model.Fighter
 import com.titlechase.boxinglegacy.model.Origin
@@ -62,7 +67,10 @@ import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.TextSecondary
 
 @Composable
-fun CreationScreen(onCareerCreated: (Fighter, Difficulty) -> Unit) {
+fun CreationScreen(
+    onCareerCreated: (Fighter, Difficulty) -> Unit,
+    onQuickStartCreated: (Fighter, Difficulty) -> Unit = onCareerCreated
+) {
     var name by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf("") }
     var selectedCountry by remember {
@@ -121,6 +129,46 @@ fun CreationScreen(onCareerCreated: (Fighter, Difficulty) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         SectionHeader(SectionId.CREATION, "Create Your Boxer")
+
+        // QUICK START: one tap, a ready-made balanced boxer, straight
+        // to the first fight. The full form below stays for players
+        // who want to build their own man from scratch.
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = NavySurface
+            ),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, Gold)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "⚡ Short on time?",
+                    color = Gold,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Jump in with Marcus Hale, a balanced young " +
+                        "heavyweight with a big heart and fast hands, " +
+                        "ready to fight tonight.",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                GoldButton(
+                    text = "QUICK START",
+                    onClick = {
+                        onQuickStartCreated(
+                            quickStartFighter(),
+                            Difficulty.NORMAL
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
 
         // (1) Name and nickname
         OutlinedTextField(
@@ -345,3 +393,43 @@ fun CreationScreen(onCareerCreated: (Fighter, Difficulty) -> Unit) {
         Spacer(modifier = Modifier.height(8.dp))
     }
 }
+
+/**
+ * The Quick Start boxer: a ready-made, balanced heavyweight at
+ * Normal difficulty, so one tap puts a new player straight into
+ * the chase. Mid-range numbers across the board — no freak
+ * strength, no glaring hole — with a big heart and fast hands.
+ * Built here, then created through the same onCareerCreated path
+ * as a hand-built fighter, so nothing about the career differs.
+ */
+private fun quickStartFighter(): Fighter = Fighter(
+    name = "Marcus Hale",
+    nickname = "The Hammer",
+    country = "USA",
+    countryCode = "US",
+    age = 20,
+    division = WeightDivision.HEAVYWEIGHT,
+    style = Style.BOXER_PUNCHER,
+    stance = Stance.ORTHODOX,
+    origin = Origin.STREET_KID,
+    traits = listOf(Trait.BIG_HEART, Trait.FAST_HANDS),
+    attributes = Attributes(
+        power = 58,
+        killerInstinct = 55,
+        speed = 57,
+        accuracy = 56,
+        counterpunching = 54,
+        stamina = 60,
+        defence = 56,
+        chin = 58,
+        durability = 57,
+        recovery = 55,
+        heart = 60,
+        clinch = 54
+    ),
+    heightCm = 190,
+    weightLbs = 225,
+    hometown = "USA",
+    talentLabel = "Promising Prospect",
+    record = Record()
+)

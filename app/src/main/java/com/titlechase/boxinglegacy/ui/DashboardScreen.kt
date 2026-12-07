@@ -69,6 +69,7 @@ enum class MenuDestination(
     TRAINING_CAMP("Training Camp", 4, SectionId.TRAINING),
     SAVE_LOAD("Save / Load", 5, SectionId.SAVES),
     COMPETITIONS("Competitions", 5, SectionId.COMPETITIONS),
+    CHALLENGES("Challenges", 6, SectionId.FIGHT),
     DYNASTY("Dynasty & Legacy", 5, SectionId.DYNASTY),
     AMATEUR("Amateur Career", 5, SectionId.AMATEUR),
     RING_WALK("Ring Walk", 5, SectionId.RING_WALK),
@@ -103,6 +104,7 @@ private val MENU_GROUPS = listOf(
         MenuDestination.PERSONAL_NEWS,
         MenuDestination.RANKINGS,
         MenuDestination.RIVALRIES,
+        MenuDestination.CHALLENGES,
         MenuDestination.SOCIAL_FEED
     ),
     "GAME" to listOf(
@@ -130,7 +132,15 @@ fun DashboardScreen(
     onToggleMusic: () -> Unit,
     onOpenSettings: () -> Unit,
     saveNotice: String?,
-    onClearSaveNotice: () -> Unit
+    onClearSaveNotice: () -> Unit,
+    /** v2 scheduling: fight week has arrived — start the weigh-in. */
+    onFightWeek: () -> Unit = {},
+    /** Fight detail: the booked fight's scouting + simulate screen. */
+    onFightDetail: () -> Unit = {},
+    /** v2 scheduling: a press conference is available for the next
+     * booked fight — hold it during the gap, before fight week. */
+    onPressConference: () -> Unit = {},
+    pressConferenceAvailable: Boolean = false
 ) {
     val fighter = career.fighter
     val trainer = career.trainer
@@ -219,6 +229,100 @@ fun DashboardScreen(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+
+        // v2 scheduling: the next booked fight, with its countdown
+        // and what to do about it — camp, press, or weigh in.
+        val nextFight = career.scheduledFights
+            .filter { it.monthKey() >= career.year * 12 + career.month }
+            .minByOrNull { it.monthKey() }
+            ?: career.scheduledFights.minByOrNull { it.monthKey() }
+        if (nextFight != null) {
+            val isFightWeek = nextFight.monthKey() <=
+                career.year * 12 + career.month
+            SectionCard(section = SectionId.FIGHT) {
+                Text(
+                    text = if (isFightWeek) {
+                        "🥊 FIGHT WEEK"
+                    } else {
+                        "📅 NEXT FIGHT"
+                    },
+                    color = Color(0xFFFF5252),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "vs ${nextFight.opponentName} " +
+                        "(${nextFight.opponentRecord}) — " +
+                        nextFight.dateLine(),
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = nextFight.countdown(career.month, career.year) +
+                        if (isFightWeek) {
+                            " Time to weigh in."
+                        } else if (career.campDoneThisMonth) {
+                            " — camp done this month."
+                        } else {
+                            " — camp not started."
+                        },
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onFightDetail,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Gold,
+                            contentColor = Color.Black
+                        )
+                    ) {
+                        Text(text = "📋 FIGHT DETAILS")
+                    }
+                    if (isFightWeek) {
+                        Button(
+                            onClick = onFightWeek,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFFF5252),
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(text = "⚖️ WEIGH IN")
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                onMenu(MenuDestination.TRAINING_CAMP)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFFF8A3D),
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Text(text = "🏋️ START CAMP")
+                        }
+                        if (pressConferenceAvailable) {
+                            Button(
+                                onClick = onPressConference,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Gold,
+                                    contentColor = Color.Black
+                                )
+                            ) {
+                                Text(text = "🎤 PRESS CONFERENCE")
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         // Next step: the one most useful thing to do now.
         SectionCard(section = SectionId.DASHBOARD) {
@@ -390,6 +494,49 @@ fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // v2 challenges: a pending challenge gets a banner, so the
+        // player never misses one — tap it to answer.
+        val pendingChallenge = career.challenges.firstOrNull()
+        if (pendingChallenge != null) {
+            SectionCard(section = SectionId.FIGHT) {
+                Text(
+                    text = "⚔️ CHALLENGED!",
+                    color = Color(0xFFFF5252),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${pendingChallenge.challengerName} has " +
+                        "challenged you" +
+                        if (pendingChallenge.beltOrg != null) {
+                            " for the ${pendingChallenge.beltOrg} belt"
+                        } else {
+                            ""
+                        } + ".",
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = { onMenu(MenuDestination.CHALLENGES) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Gold,
+                        contentColor = Color.Black
+                    ),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = "ANSWER THE CHALLENGE",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
         // Milestone 6 (v2): career goals strip — the top 3 incomplete
         // goals, with their progress, and a way into the full list.
         val openGoals = careerGoals(career, world)
@@ -544,6 +691,25 @@ private fun DashboardMenuButton(
 
 /** The single most useful next step for this career, from real state. */
 private fun nextStepText(career: CareerState): String {
+    // Broke comes first: when the cash cannot cover one month of
+    // bills, nothing else matters until the money is fixed.
+    val monthlyTeam = 200L + (career.trainer?.monthlyFee ?: 0L) +
+        (if (career.cutmanLevel != StaffLevel.NONE) {
+            career.cutmanLevel.monthlyFee
+        } else {
+            0L
+        }) +
+        (if (career.doctorLevel != StaffLevel.NONE) {
+            career.doctorLevel.monthlyFee
+        } else {
+            0L
+        }) +
+        career.gymLevel.monthlyFee
+    if (career.cash < monthlyTeam) {
+        return "Money is tight — $${career.cash} in hand against " +
+            "$$monthlyTeam due this month. Book a quick fight for a " +
+            "purse, or switch to a cheaper team on the Finance tab."
+    }
     val injury = career.injury
     if (injury != null) {
         return "Recovering from " +

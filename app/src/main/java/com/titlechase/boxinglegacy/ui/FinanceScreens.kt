@@ -49,6 +49,7 @@ import com.titlechase.boxinglegacy.model.marketPrice
 import com.titlechase.boxinglegacy.model.maxLoan
 import com.titlechase.boxinglegacy.model.propertySellValue
 import com.titlechase.boxinglegacy.model.sponsorMonthlyPay
+import com.titlechase.boxinglegacy.state.FRESH_MANAGER_NAMES
 import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
 import com.titlechase.boxinglegacy.ui.theme.ScreenScaffold
@@ -62,7 +63,7 @@ import com.titlechase.boxinglegacy.ui.theme.compactMoney
 /**
  * Finance (own layout and wording), built deep: net worth card, a
  * visible Money Sense grade that reacts to the player's real money
- * state, and TWELVE functional tabs. Every tab does something real
+ * state, and THIRTEEN functional tabs. Every tab does something real
  * and carries a clear upgrade — no empty tabs, no dead screens:
  *
  * Overview — the money snapshot, monthly money, team shares, assets.
@@ -85,6 +86,9 @@ import com.titlechase.boxinglegacy.ui.theme.compactMoney
  *   player's current state, camp bonuses and trainer personality.
  * Bank — savings with interest, loans, and a clear overdraft warning.
  * News — money news that actually moves the markets.
+ * Ledger — every dollar in and out, newest first, with the running
+ * balance after each move, so no money ever appears or disappears
+ * without a line to show for it.
  *
  * The Back button is fixed at the bottom, outside the scroll area.
  */
@@ -100,7 +104,8 @@ private enum class FinanceTab(val label: String) {
     HOME("Home"),
     TRAINER("Trainer"),
     BANK("Bank"),
-    NEWS("News")
+    NEWS("News"),
+    LEDGER("Ledger")
 }
 
 @Composable
@@ -132,7 +137,10 @@ fun FinanceScreen(
     onWithdraw: (Long) -> Boolean,
     onBorrow: (Long) -> Boolean,
     onRepay: (Long) -> Boolean,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Hires a new manager after the old one moved on. Defaulted so
+     * existing callers keep working; MainActivity wires the real one. */
+    onHireManager: (String) -> Boolean = { false }
 ) {
     var tab by remember { mutableStateOf(FinanceTab.OVERVIEW) }
     val trainer = career.trainer
@@ -148,6 +156,7 @@ fun FinanceScreen(
     val monthlyOut = 200L + (trainer?.monthlyFee ?: 0L) +
         (if (career.cutmanLevel != StaffLevel.NONE) career.cutmanLevel.monthlyFee else 0L) +
         (if (career.doctorLevel != StaffLevel.NONE) career.doctorLevel.monthlyFee else 0L) +
+        career.gymLevel.monthlyFee +
         (homeDef?.upkeep ?: 0L)
     val monthlyNet = monthlyIncome - monthlyOut
     val grade = moneyGrade(career, buzz, monthlyIncome, monthlyOut)
@@ -266,7 +275,7 @@ fun FinanceScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Tabs: horizontally scrollable — twelve tabs, only the parts
+        // Tabs: horizontally scrollable — thirteen tabs, only the parts
         // that are actually built.
         Row(
             modifier = Modifier
@@ -315,7 +324,8 @@ fun FinanceScreen(
                 career = career,
                 buzz = buzz,
                 availableSponsors = availableSponsors,
-                onSignSponsor = onSignSponsor
+                onSignSponsor = onSignSponsor,
+                onHireManager = onHireManager
             )
             FinanceTab.MARKETS -> FinanceMarketsTab(
                 career = career,
@@ -368,6 +378,7 @@ fun FinanceScreen(
                 onRepay = onRepay
             )
             FinanceTab.NEWS -> FinanceNewsTab(world = world)
+            FinanceTab.LEDGER -> FinanceLedgerTab(career = career)
         }
     }
 }
@@ -383,22 +394,113 @@ private fun FinanceOverviewTab(
     monthlyBusiness: Long
 ) {
     val trainer = career.trainer
-    val managerCutPct = if (career.promoter != null) 5L else 15L
+    val managerCutPct = when {
+        career.managerName == "None" -> 0L
+        career.promoter != null -> 5L
+        else -> 15L
+    }
     val homeDef = PROPERTY_DEFS.find { it.id == career.homeId }
+    val monthlyTeam = monthlyOut
 
-    Text(
-        text = "💼 ${career.managerName}",
-        color = Gold,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Bold
-    )
-    Spacer(modifier = Modifier.height(4.dp))
-    Text(
-        text = "Your manager · takes $managerCutPct% off the top of " +
-            "every purse${if (career.promoter != null) " (your promoter runs the business now, so the manager takes less)" else ""}.",
-        color = TextSecondary,
-        fontSize = 14.sp
-    )
+    // Broke banner: never a silent bankruptcy. When the cash cannot
+    // cover one month of bills, say what is owed and the way out.
+    if (career.cash < monthlyTeam) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = Color(0xFF4A1111)
+            )
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "⚠️ Money is tight",
+                    color = Color(0xFFFF8A65),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "You have ${compactMoney(career.cash)} in hand " +
+                        "against ${compactMoney(monthlyTeam)} due this " +
+                        "month — living costs, gym and team fees.",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+                val owed = buildList {
+                    if (career.trainerUnpaidMonths > 0 && trainer != null) {
+                        add(
+                            "trainer ${trainer.name}: " +
+                                "${career.trainerUnpaidMonths} month" +
+                                (if (career.trainerUnpaidMonths == 1) "" else "s") +
+                                " unpaid"
+                        )
+                    }
+                    if (career.cutmanUnpaidMonths > 0) {
+                        add(
+                            "cutman: ${career.cutmanUnpaidMonths} month" +
+                                (if (career.cutmanUnpaidMonths == 1) "" else "s") +
+                                " unpaid"
+                        )
+                    }
+                    if (career.doctorUnpaidMonths > 0) {
+                        add(
+                            "doctor: ${career.doctorUnpaidMonths} month" +
+                                (if (career.doctorUnpaidMonths == 1) "" else "s") +
+                                " unpaid"
+                        )
+                    }
+                }
+                if (owed.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Owed right now: ${owed.joinToString("; ")}.",
+                        color = TextPrimary,
+                        fontSize = 14.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Way out: book a quick fight for a purse, " +
+                        "or switch to a cheaper trainer and cutman on " +
+                        "the Trainer tab.",
+                    color = Color(0xFF66BB6A),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (career.managerName == "None") {
+        Text(
+            text = "💼 No manager right now",
+            color = Gold,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Your last manager moved on. You keep every dollar " +
+                "of the manager's cut until you hire a new one — free — " +
+                "on the Sponsors tab.",
+            color = TextSecondary,
+            fontSize = 14.sp
+        )
+    } else {
+        Text(
+            text = "💼 ${career.managerName}",
+            color = Gold,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Your manager · takes $managerCutPct% off the top of " +
+                "every purse${if (career.promoter != null) " (your promoter runs the business now, so the manager takes less)" else ""}.",
+            color = TextSecondary,
+            fontSize = 14.sp
+        )
+    }
 
     Spacer(modifier = Modifier.height(16.dp))
 
@@ -445,6 +547,12 @@ private fun FinanceOverviewTab(
         )
         Spacer(modifier = Modifier.height(8.dp))
         MoneyRow("Living expenses", -200L)
+        if (career.gymLevel.monthlyFee > 0L) {
+            MoneyRow(
+                "Gym (${career.gymLevel.displayName})",
+                -career.gymLevel.monthlyFee
+            )
+        }
         if (trainer != null) {
             MoneyRow("Trainer ${trainer.name}", -trainer.monthlyFee)
         }
@@ -522,11 +630,19 @@ private fun FinanceOverviewTab(
             fontSize = 13.sp
         )
         Spacer(modifier = Modifier.height(8.dp))
-        MoneyRow(
-            "Manager's cut — $managerCutPct% of purses",
-            null,
-            valueText = "$managerCutPct%"
-        )
+        if (career.managerName != "None") {
+            MoneyRow(
+                "Manager's cut — $managerCutPct% of purses",
+                null,
+                valueText = "$managerCutPct%"
+            )
+        } else {
+            MoneyRow(
+                "Manager's cut — no manager right now",
+                null,
+                valueText = "0%"
+            )
+        }
         if (trainer != null) {
             MoneyRow(
                 "Trainer's cut — ${trainer.purseCutPct}% of every purse " +
@@ -632,7 +748,8 @@ private fun FinanceSponsorsTab(
     career: CareerState,
     buzz: BuzzTier,
     availableSponsors: List<Sponsor>,
-    onSignSponsor: (Sponsor) -> Unit
+    onSignSponsor: (Sponsor) -> Unit,
+    onHireManager: (String) -> Boolean = { false }
 ) {
     Text(
         text = "Sponsors",
@@ -649,6 +766,38 @@ private fun FinanceSponsorsTab(
         fontSize = 14.sp
     )
     Spacer(modifier = Modifier.height(12.dp))
+    // Manager re-hire: free, from this tab, once the old manager
+    // has moved on. A manager takes 15% of purses (5% with a
+    // promoter), so hiring one is a real choice, not a chore.
+    if (career.managerName == "None") {
+        SectionCard(section = SectionId.FINANCE) {
+            Text(
+                text = "💼 No manager right now",
+                color = Gold,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Your last manager moved on after three months " +
+                    "with no purse. Hire a new one — free. A manager " +
+                    "takes 15% of every purse (5% once you have a " +
+                    "promoter), but he also brings the big deals.",
+                color = TextSecondary,
+                fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            for (name in FRESH_MANAGER_NAMES) {
+                Button(
+                    onClick = { onHireManager(name) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(text = "Hire $name — free")
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+    }
     if (career.sponsors.isEmpty() && availableSponsors.isEmpty()) {
         Text(
             text = "No sponsors yet. Win fights and grow your following " +
@@ -830,7 +979,14 @@ private fun FinanceMarketsTab(
                             onClick = { onBuyMarket(asset.id, lot) },
                             enabled = career.cash >= price * lot
                         ) {
-                            Text(text = "Buy $lot")
+                            Text(
+                                text = if (career.cash >= price * lot) {
+                                    "Buy $lot"
+                                } else {
+                                    "Can't afford — " +
+                                        compactMoney(price * lot)
+                                }
+                            )
                         }
                         if (held >= lot) {
                             OutlinedButton(
@@ -902,16 +1058,19 @@ private fun FinanceBusinessTab(
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (owned.level < 3) {
+                            val upgradeCost =
+                                businessUpgradeCost(def, owned.level)
                             Button(
                                 onClick = { onUpgradeBusiness(def.id) },
-                                enabled = career.cash >=
-                                    businessUpgradeCost(def, owned.level)
+                                enabled = career.cash >= upgradeCost
                             ) {
                                 Text(
-                                    text = "Upgrade — " +
-                                        compactMoney(
-                                            businessUpgradeCost(def, owned.level)
-                                        )
+                                    text = if (career.cash >= upgradeCost) {
+                                        "Upgrade — ${compactMoney(upgradeCost)}"
+                                    } else {
+                                        "Can't afford — " +
+                                            compactMoney(upgradeCost)
+                                    }
                                 )
                             }
                         }
@@ -928,7 +1087,13 @@ private fun FinanceBusinessTab(
                         onClick = { onBuyBusiness(def.id) },
                         enabled = career.cash >= def.cost
                     ) {
-                        Text(text = "Buy — ${compactMoney(def.cost)}")
+                        Text(
+                            text = if (career.cash >= def.cost) {
+                                "Buy — ${compactMoney(def.cost)}"
+                            } else {
+                                "Can't afford — ${compactMoney(def.cost)}"
+                            }
+                        )
                     }
                 }
             }
@@ -1012,6 +1177,8 @@ private fun FinancePropertyTab(
                         Text(
                             text = if (career.homeId != null) {
                                 "Sell your current home first"
+                            } else if (career.cash < def.cost) {
+                                "Can't afford — ${compactMoney(def.cost)}"
                             } else {
                                 "Buy — ${compactMoney(def.cost)}"
                             }
@@ -1087,7 +1254,13 @@ private fun FinanceLuxuryTab(
                         onClick = { onBuyLuxury(def.id) },
                         enabled = career.cash >= def.cost
                     ) {
-                        Text(text = "Buy — ${compactMoney(def.cost)}")
+                        Text(
+                            text = if (career.cash >= def.cost) {
+                                "Buy — ${compactMoney(def.cost)}"
+                            } else {
+                                "Can't afford — ${compactMoney(def.cost)}"
+                            }
+                        )
                     }
                 }
             }
@@ -1171,7 +1344,13 @@ private fun FinanceFamilyTab(
                     onClick = { onSendMoneyHome(amount) },
                     enabled = career.cash >= amount
                 ) {
-                    Text(text = compactMoney(amount))
+                    Text(
+                        text = if (career.cash >= amount) {
+                            compactMoney(amount)
+                        } else {
+                            "Can't afford"
+                        }
+                    )
                 }
             }
         }
@@ -1338,7 +1517,13 @@ private fun FinanceHomeTab(
                     onClick = { onBuyGym(level) },
                     enabled = career.cash >= level.cost
                 ) {
-                    Text(text = compactMoney(level.cost))
+                    Text(
+                        text = if (career.cash >= level.cost) {
+                            "Buy — ${compactMoney(level.cost)}"
+                        } else {
+                            "Can't afford — ${compactMoney(level.cost)}"
+                        }
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -1472,6 +1657,8 @@ private fun FinanceTrainerTab(
                     Text(
                         text = if (blocked) {
                             "Legendary trainers only talk to top-100 fighters"
+                        } else if (career.cash < candidate.monthlyFee) {
+                            "Can't afford — $${candidate.monthlyFee}/mo"
                         } else {
                             "Hire"
                         }
@@ -1507,9 +1694,16 @@ private fun FinanceTrainerTab(
                 if (level == StaffLevel.NONE) continue
                 OutlinedButton(
                     onClick = { onHireCutman(level) },
+                    enabled = career.cash >= level.monthlyFee,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(text = "${level.displayName} ($${level.monthlyFee})")
+                    Text(
+                        text = if (career.cash >= level.monthlyFee) {
+                            "${level.displayName} ($${level.monthlyFee}/mo)"
+                        } else {
+                            "Can't afford — $${level.monthlyFee}/mo"
+                        }
+                    )
                 }
             }
         }
@@ -1519,9 +1713,16 @@ private fun FinanceTrainerTab(
                 if (level == StaffLevel.NONE) continue
                 OutlinedButton(
                     onClick = { onHireDoctor(level) },
+                    enabled = career.cash >= level.monthlyFee,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(text = "${level.displayName} ($${level.monthlyFee})")
+                    Text(
+                        text = if (career.cash >= level.monthlyFee) {
+                            "${level.displayName} ($${level.monthlyFee}/mo)"
+                        } else {
+                            "Can't afford — $${level.monthlyFee}/mo"
+                        }
+                    )
                 }
             }
         }
@@ -1614,7 +1815,13 @@ private fun FinanceBankTab(
                     onClick = { onDeposit(amount) },
                     enabled = career.cash >= amount
                 ) {
-                    Text(text = "Save ${compactMoney(amount)}")
+                    Text(
+                        text = if (career.cash >= amount) {
+                            "Save ${compactMoney(amount)}"
+                        } else {
+                            "Can't afford — ${compactMoney(amount)}"
+                        }
+                    )
                 }
             }
         }
@@ -1739,6 +1946,87 @@ private fun FinanceNewsTab(world: WorldState) {
                     color = TextSecondary,
                     fontSize = 12.sp
                 )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+/**
+ * Ledger: every dollar in and out, newest first, with the balance
+ * after each move. The ledger is the proof — if money moved, it
+ * has a line here.
+ */
+@Composable
+private fun FinanceLedgerTab(career: CareerState) {
+    Text(
+        text = "Ledger",
+        color = Gold,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = "Cash on hand: ${compactMoney(career.cash)}. Newest " +
+            "first — the last 60 money moves.",
+        color = TextSecondary,
+        fontSize = 14.sp
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    if (career.moneyLedger.isEmpty()) {
+        Text(
+            text = "No money moves yet. Fight, sign sponsors, pay the " +
+                "team — every dollar will show up here.",
+            color = TextPrimary,
+            fontSize = 14.sp
+        )
+        return
+    }
+    for (entry in career.moneyLedger.asReversed()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NavySurface)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = entry.label,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = (if (entry.amount >= 0) "+" else "-") +
+                            compactMoney(kotlin.math.abs(entry.amount)),
+                        color = if (entry.amount >= 0) {
+                            Color(0xFF66BB6A)
+                        } else {
+                            Color(0xFFFF8A65)
+                        },
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${monthName(entry.month)} ${entry.year}",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = "Balance: ${compactMoney(entry.balanceAfter)}",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(8.dp))

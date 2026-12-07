@@ -133,7 +133,14 @@ private fun fightStoryLines(outcome: FightOutcome, opponentName: String): List<S
 }
 
 private fun fanReactions(outcome: FightOutcome, playerName: String): List<String> {
-    return if (outcome.playerWon) {
+    return if (outcome.controversial && !outcome.playerWon) {
+        // Robbed: the fans are angry at the judges, not at him.
+        listOf(
+            "\"ROBBERY! $playerName won that fight and everyone here knows it!\"",
+            "\"Those judges should never work again. Run it back!\"",
+            "\"We are with you, champ — the rematch settles it!\""
+        )
+    } else if (outcome.playerWon) {
         listOf(
             "\"$playerName is the real deal. That finish was unreal!\"",
             "\"I was there the night he arrived. Remember the name!\"",
@@ -162,7 +169,8 @@ fun FightResultScreen(
     career: CareerState,
     outcome: FightOutcome,
     session: FightSession,
-    onContinue: () -> Unit
+    onContinue: () -> Unit,
+    onRematch: () -> Unit = {}
 ) {
     val opponent = session.opponent
     val playerName = career.fighter.name
@@ -205,12 +213,43 @@ fun FightResultScreen(
                 color = TextPrimary,
                 fontSize = 14.sp
             )
+            // v2 scoring fix: every judge's card, round by round, so
+            // the player can see exactly how each round was scored —
+            // and which judge got one wrong.
+            if (outcome.scorecards.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                SectionTitle(
+                    text = "The Judges' Cards — Round by Round",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                for (card in outcome.scorecards) {
+                    val totalP = card.playerScores.sum()
+                    val totalO = card.oppScores.sum()
+                    Text(
+                        text = "${card.judgeName}: $totalP-$totalO",
+                        color = Gold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = card.playerScores.indices.joinToString(" · ") { r ->
+                            "R${r + 1} ${card.playerScores[r]}-${card.oppScores[r]}"
+                        },
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+            }
         }
         if (outcome.controversial) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "CONTROVERSIAL DECISION — most ringside observers " +
-                    "scored it the other way. The rematch writes itself.",
+                    "scored it the other way. The press is calling it a " +
+                    "robbery, the fans are furious at the judges, and the " +
+                    "rematch writes itself.",
                 color = Color(0xFFE53935),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
@@ -338,15 +377,89 @@ fun FightResultScreen(
 
         SectionTitle(text = "Purse", modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(8.dp))
+        // The real split from the fight, never a guessed percentage:
+        // gross in, each cut out, and what the fighter kept.
+        val gross = if (outcome.purseGross > 0) {
+            outcome.purseGross
+        } else {
+            outcome.playerPurse
+        }
+        val net = if (outcome.purseNet > 0) {
+            outcome.purseNet
+        } else {
+            outcome.playerPurse
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NavySurface)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                @Composable
+                fun purseRow(
+                    label: String,
+                    value: String,
+                    bold: Boolean = false,
+                    valueColor: Color = TextPrimary
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = label,
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = if (bold) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            }
+                        )
+                        Text(
+                            text = value,
+                            color = valueColor,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                purseRow("Gross purse", "$${gross}")
+                if (outcome.trainerCut > 0) {
+                    purseRow(
+                        "Trainer cut (${outcome.trainerCutPct}%)",
+                        "-$${outcome.trainerCut}",
+                        valueColor = Color(0xFFFF8A65)
+                    )
+                }
+                if (outcome.managerCut > 0) {
+                    purseRow(
+                        "Manager cut (${outcome.managerCutPct}%)",
+                        "-$${outcome.managerCut}",
+                        valueColor = Color(0xFFFF8A65)
+                    )
+                }
+                if (outcome.promoterCut > 0) {
+                    purseRow(
+                        "Promoter cut" +
+                            (outcome.promoterName?.let { " — $it" } ?: ""),
+                        "-$${outcome.promoterCut}",
+                        valueColor = Color(0xFFFF8A65)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                purseRow(
+                    "You keep",
+                    "$${net}",
+                    bold = true,
+                    valueColor = Color(0xFF66BB6A)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            StatTile(
-                label = "Your purse (after team cut)",
-                value = "$${outcome.playerPurse * 85L / 100L}",
-                modifier = Modifier.weight(1f)
-            )
             StatTile(
                 label = "${opponent.name} purse",
                 value = "$${outcome.oppPurse}",
@@ -429,6 +542,14 @@ fun FightResultScreen(
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
+        if (outcome.controversial) {
+            GoldButton(
+                text = "🥊 DEMAND A REMATCH",
+                onClick = onRematch,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
         GoldButton(
             text = "Continue",
             onClick = onContinue,
