@@ -95,6 +95,7 @@ import com.titlechase.boxinglegacy.model.roundsForRank
 import com.titlechase.boxinglegacy.model.sponsorMonthlyPay
 import com.titlechase.boxinglegacy.model.toOpponent
 import com.titlechase.boxinglegacy.model.careerGoals
+import com.titlechase.boxinglegacy.model.isFighterOfYear
 import com.titlechase.boxinglegacy.model.posterVenue
 import com.titlechase.boxinglegacy.model.socialFeedPosts
 import com.titlechase.boxinglegacy.sim.advanceWorld
@@ -182,6 +183,244 @@ class GameViewModel : ViewModel() {
         )
         val capped = if (updated.size > 60) updated.takeLast(60) else updated
         return capped to newCash
+    }
+
+    /**
+     * v2.1 injury consistency: pushes every booked fight that falls
+     * inside the recovery window to the first month after recovery
+     * completes, keeping opponent, venue, purse inputs and belts.
+     * [currentKey] is year*12+month now; recovery completes at
+     * currentKey + monthsLeft (one advance per month left). No two
+     * fights land in the same month: a clash bumps the later one a
+     * month further. Appends one note per moved fight.
+     */
+    private fun postponeInjuredFights(
+        fights: List<ScheduledFight>,
+        injury: Injury?,
+        currentKey: Int,
+        notes: MutableList<String>
+    ): List<ScheduledFight> {
+        if (injury == null) return fights
+        val earliestKey = currentKey + injury.monthsLeft
+        val sorted = fights.sortedBy { it.monthKey() }
+        val usedKeys = mutableSetOf<Int>()
+        return sorted.map { fight ->
+            var key = fight.monthKey()
+            if (key < earliestKey) {
+                key = earliestKey
+                while (key in usedKeys) key += 1
+                val month = (key - 1) % 12 + 1
+                val year = (key - 1) / 12
+                notes += "vs ${fight.opponentName} moved to " +
+                    "${monthName(month)} $year while your " +
+                    "${injury.type.displayName.lowercase()} heals."
+                fight.copy(month = month, year = year)
+            } else {
+                fight
+            }.also { usedKeys += it.monthKey() }
+        }.sortedBy { it.monthKey() }
+    }
+
+    /**
+     * v2.1 records: the record-book labels the player has just
+     * reached #1 in, against the live roster's current #1 in each
+     * category. Only labels not already in [CareerState.newRecords]
+     * are returned, so a standing #1 is celebrated once.
+     */
+    private fun detectNewRecords(career: CareerState): List<String> {
+        val record = career.fighter.record
+        val roster = _world.value.fighters
+        val found = mutableListOf<String>()
+        fun check(label: String, playerValue: Double, topValue: Double) {
+            if (playerValue > 0 && playerValue >= topValue &&
+                label !in career.newRecords
+            ) {
+                found += label
+            }
+        }
+        check(
+            "Most career wins",
+            record.wins.toDouble(),
+            (roster.maxOfOrNull { it.wins } ?: 0).toDouble()
+        )
+        check(
+            "Most career knockouts",
+            record.kos.toDouble(),
+            (roster.maxOfOrNull { it.kos } ?: 0).toDouble()
+        )
+        if (record.wins >= 10) {
+            val bestPct = roster.filter { it.wins >= 10 }
+                .maxOfOrNull { it.kos.toDouble() / it.wins } ?: 0.0
+            check(
+                "Highest KO percentage",
+                record.kos.toDouble() / record.wins,
+                bestPct
+            )
+        }
+        check(
+            "Most career fights",
+            (record.wins + record.losses + record.draws).toDouble(),
+            (roster.maxOfOrNull {
+                it.wins + it.losses + it.draws
+            } ?: 0).toDouble()
+        )
+        val total = record.wins + record.losses + record.draws
+        if (total >= 15) {
+            val bestPct = roster.filter {
+                it.wins + it.losses + it.draws >= 15
+            }.maxOfOrNull {
+                it.wins.toDouble() / (it.wins + it.losses + it.draws)
+            } ?: 0.0
+            check(
+                "Best win percentage",
+                record.wins.toDouble() / total,
+                bestPct
+            )
+        }
+        return found
+    }
+
+    /**
+     * v2.1 awards: the year's award the player won, by the same
+     * rules the Awards screen computes live — Fighter of the Year
+     * first (see Goals.kt), then Young Fighter, then KO of the
+     * Year. Null when the player won none of the three.
+     */
+    private fun awardWonThisYear(career: CareerState, year: Int): String? {
+        val world = _world.value
+        if (isFighterOfYear(career, world)) {
+            return "Fighter of the Year ($year)"
+        }
+        val player = career.fighter
+        if (player.age <= 25 && player.record.wins >= 5) {
+            val youngestRoster = world.fighters
+                .filter { year - it.birthYear <= 25 && it.wins >= 5 }
+                .minOfOrNull { year - it.birthYear }
+            if (youngestRoster == null || player.age < youngestRoster) {
+                return "Young Fighter ($year)"
+            }
+        }
+        if (player.record.wins >= 10) {
+            val playerPct = player.record.kos.toDouble() / player.record.wins
+            val bestPct = world.fighters.filter { it.wins >= 10 }
+                .maxOfOrNull { it.kos.toDouble() / it.wins } ?: -1.0
+            if (playerPct >= bestPct) {
+                return "KO of the Year ($year)"
+            }
+        }
+        return null
+    }
+
+    /** v2.1: clears the new-records celebration list. */
+    fun clearNewRecords() {
+        val career = _career.value ?: return
+        _career.value = career.copy(newRecords = emptyList())
+    }
+
+    /** v2.1: dismisses the latest-award banner. */
+    fun dismissAwardBanner() {
+        val career = _career.value ?: return
+        _career.value = career.copy(latestAward = null)
+    }
+
+    /** v2.1 instinct moment: GO ALL OUT — the next round is fought
+     * All Out KO. The prompt itself is dismissed. */
+    fun instinctGoAllOut() {
+        val session = _fightSession.value ?: return
+        _fightSession.value = session.copy(
+            instinctPrompt = false,
+            instinctAllOut = true
+        )
+    }
+
+    /** v2.1 instinct moment: stay patient — dismisses the prompt. */
+    fun dismissInstinctPrompt() {
+        val session = _fightSession.value ?: return
+        _fightSession.value = session.copy(instinctPrompt = false)
+    }
+
+    /**
+     * v2.1 vacant belt: the highest-ranked available contender for
+     * a vacant belt — top 10 in the world, not already booked, not
+     * the player. Null when nobody qualifies.
+     */
+    private fun vacantBeltOpponent(): Opponent? {
+        val career = _career.value ?: return null
+        val booked = career.scheduledFights.map { it.opponentName }.toSet()
+        val world = _world.value
+        val contender = world.fighters
+            .withIndex()
+            .filter { (index, fighter) ->
+                index + 1 <= 10 && fighter.name !in booked && !fighter.retired
+            }
+            .maxByOrNull { (_, fighter) -> fighter.rating }
+            ?: return null
+        val (index, roster) = contender
+        return roster.toOpponent(index + 1, career.year)
+    }
+
+    /**
+     * v2.1 vacant belt: books a fight for a vacant belt against the
+     * highest-ranked available contender. Only when the player is
+     * ranked top 10 and the belt is actually vacant. Returns false
+     * when there is no vacant belt, the player is not top 10, or no
+     * contender is available.
+     */
+    fun arrangeVacantBeltFight(org: BeltOrg): Boolean {
+        val career = _career.value ?: return false
+        if (org !in career.vacantBelts) return false
+        if (career.rank > 10) return false
+        val opponent = vacantBeltOpponent() ?: return false
+        val currentKey = career.year * 12 + career.month
+        val lastBookedKey = career.scheduledFights
+            .maxOfOrNull { it.monthKey() } ?: currentKey
+        var fightKey = maxOf(currentKey + 2, lastBookedKey + 1)
+        // v2.1 injury: never book inside the recovery window.
+        val injury = career.injury
+        if (injury != null) {
+            fightKey = maxOf(fightKey, currentKey + injury.monthsLeft)
+        }
+        val fightMonth = (fightKey - 1) % 12 + 1
+        val fightYear = (fightKey - 1) / 12
+        val venue = posterVenue(opponent.name)
+        val scheduled = ScheduledFight(
+            opponentName = opponent.name,
+            opponentRecord = opponent.recordText(),
+            opponentRank = opponent.rank,
+            opponentStyle = opponent.style,
+            month = fightMonth,
+            year = fightYear,
+            venue = venue,
+            beltsAtStake = listOf(org.displayName),
+            vacantBeltOrg = org.displayName
+        )
+        _career.value = career.copy(
+            scheduledFights = (career.scheduledFights + scheduled)
+                .sortedBy { it.monthKey() }
+        )
+        showNotice(
+            "Vacant ${org.displayName} belt on the line: vs " +
+                "${opponent.name} — ${scheduled.dateLine()}"
+        )
+        autosave()
+        return true
+    }
+
+    /** v2.1 crowd: starts the crowd bed at fight start / big moments. */
+    private fun crowdStart() {
+        val context = appContext ?: return
+        try {
+            SoundEffects.playCrowd(context)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** v2.1 crowd: stops the crowd bed at fight end. */
+    private fun crowdStop() {
+        try {
+            SoundEffects.stopCrowd()
+        } catch (_: Exception) {
+        }
     }
 
     /**
@@ -447,6 +686,25 @@ class GameViewModel : ViewModel() {
         }
         val agedFighter = applyAgeing(current.fighter, newAge)
 
+        // v2.1: a fight booked inside the recovery window moves to
+        // the first month after recovery completes.
+        var scheduledFights = compResult.scheduledFights
+        if (injury != null) {
+            scheduledFights = postponeInjuredFights(
+                scheduledFights, injury, newYear * 12 + newMonth, notes
+            )
+        }
+
+        // v2.1: on the January rollover, the year just ended can win
+        // the player an annual award, by the Awards screen's rules.
+        val awardWon = if (isJanuaryRollover) {
+            awardWonThisYear(current, current.year)
+        } else {
+            null
+        }
+        // v2.1: a new #1 in the record book is celebrated once.
+        val newRecordLabels = detectNewRecords(current)
+
         val finalCash = cash
         val finalCondition = (newCondition + finance.recoveryBonus)
             .coerceAtMost(100)
@@ -479,7 +737,10 @@ class GameViewModel : ViewModel() {
             campDoneThisMonth = false,
             competitions = challengeResult.competitions,
             stable = compResult.stable,
-            scheduledFights = compResult.scheduledFights,
+            scheduledFights = scheduledFights,
+            vacantBelts = challengeResult.vacantBelts,
+            latestAward = awardWon ?: current.latestAward,
+            newRecords = current.newRecords + newRecordLabels,
             sponsorMonths = finance.sponsorMonths,
             marketHoldings = finance.marketHoldings,
             marketReturns = finance.marketReturns,
@@ -529,6 +790,17 @@ class GameViewModel : ViewModel() {
         autosave()
         // Milestone 6 (v2): a new month can complete a goal.
         checkGoals()
+        // v2.1: an annual award, or a new #1 in the record book, is
+        // celebrated through the notice queue, in order.
+        if (awardWon != null) {
+            showNotice("🏆 You won $awardWon!")
+        }
+        if (newRecordLabels.isNotEmpty()) {
+            showNotice(
+                "🏆 NEW RECORD! ${newRecordLabels.joinToString(", ")} — " +
+                    "you are #1."
+            )
+        }
         // v2 challenges: a new challenge, a mandatory warning, or a
         // stripped belt is the month's biggest news. It goes out
         // after the autosave and the goal notices, so it is the note
@@ -871,9 +1143,29 @@ class GameViewModel : ViewModel() {
             venue = posterVenue(opponent.name),
             tournamentTag = tag
         )
-        return career.copy(
+        var result = career.copy(
             scheduledFights = (fights + bout).sortedBy { it.monthKey() }
         )
+        // v2.1: a tournament final gets a FINAL poster — the biggest
+        // night of the run, newest first, capped at 30.
+        if (tag.endsWith("_FINAL")) {
+            val poster = FightPoster(
+                opponentName = opponent.name,
+                opponentRecord = opponent.recordText(),
+                playerName = career.fighter.name,
+                playerRecord = career.fighter.record.display(),
+                month = month,
+                year = year,
+                venue = posterVenue(opponent.name),
+                belts = emptyList(),
+                result = null,
+                kind = "FINAL"
+            )
+            result = result.copy(
+                posters = (listOf(poster) + career.posters).take(30)
+            )
+        }
+        return result
     }
 
     /** Enter the Knockout Cup (January, any rank). The quarter-final
@@ -1004,7 +1296,11 @@ class GameViewModel : ViewModel() {
     private data class TournamentBoutResult(
         val career: CareerState,
         val news: List<NewsItem>,
-        val followersDelta: Int
+        val followersDelta: Int,
+        /** v2.1 ledger: a final's prize, posted by finishFight
+         * through postMoney — never added to cash here, so the
+         * ledger and the cash can never disagree. */
+        val moneyLines: List<MoneyLine> = emptyList()
     )
 
     /**
@@ -1025,6 +1321,7 @@ class GameViewModel : ViewModel() {
         val won = outcome.playerWon && !outcome.draw
         val news = mutableListOf<NewsItem>()
         var followersDelta = 0
+        var moneyLines = emptyList<MoneyLine>()
         var updated = career
 
         fun compNews(headline: String, body: String) {
@@ -1126,9 +1423,10 @@ class GameViewModel : ViewModel() {
                             ),
                             cupWins = comp.cupWins + 1
                         ),
-                        cash = career.cash + 3000L,
-                        netWorth = career.netWorth + 3000L,
                         careerEarnings = career.careerEarnings + 3000L
+                    )
+                    moneyLines = listOf(
+                        MoneyLine("Knockout Cup prize", 3000L)
                     )
                     followersDelta = 400
                     compNews(
@@ -1212,9 +1510,10 @@ class GameViewModel : ViewModel() {
                             ),
                             tournamentWins = comp.tournamentWins + 1
                         ),
-                        cash = career.cash + 5000L,
-                        netWorth = career.netWorth + 5000L,
                         careerEarnings = career.careerEarnings + 5000L
+                    )
+                    moneyLines = listOf(
+                        MoneyLine("Champions Tournament prize", 5000L)
                     )
                     followersDelta = 1000
                     compNews(
@@ -1272,9 +1571,10 @@ class GameViewModel : ViewModel() {
                             ),
                             nationsWins = comp.nationsWins + 1
                         ),
-                        cash = career.cash + 4000L,
-                        netWorth = career.netWorth + 4000L,
                         careerEarnings = career.careerEarnings + 4000L
+                    )
+                    moneyLines = listOf(
+                        MoneyLine("Nations Cup prize", 4000L)
                     )
                     followersDelta = 800
                     compNews(
@@ -1296,7 +1596,7 @@ class GameViewModel : ViewModel() {
                 }
             }
         }
-        return TournamentBoutResult(updated, news, followersDelta)
+        return TournamentBoutResult(updated, news, followersDelta, moneyLines)
     }
 
     private fun processCompetitions(
@@ -1583,7 +1883,9 @@ class GameViewModel : ViewModel() {
         val notes: List<String>,
         val followersDelta: Int,
         val goodwillDelta: Int,
-        val notice: String?
+        val notice: String?,
+        /** v2.1: belts left vacant by a strip this month. */
+        val vacantBelts: List<BeltOrg> = emptyList()
     )
 
     /**
@@ -1610,6 +1912,7 @@ class GameViewModel : ViewModel() {
         var followersDelta = 0
         val goodwillDelta = 0
         var competitionsOut = competitions
+        var vacantBelts = career.vacantBelts
         var rivalries = career.rivalries
         val kept = mutableListOf<Challenge>()
         var notice: String? = null
@@ -1642,6 +1945,9 @@ class GameViewModel : ViewModel() {
                             competitionsOut = competitionsOut.copy(
                                 beltsHeld = competitionsOut.beltsHeld - org
                             )
+                            // v2.1: the belt is now vacant, and a
+                            // top-10 player can fight for it.
+                            if (org !in vacantBelts) vacantBelts += org
                             challengeNews(
                                 "${career.fighter.name} stripped of the " +
                                     "$belt title!",
@@ -1649,13 +1955,18 @@ class GameViewModel : ViewModel() {
                                     "${career.fighter.name} went three " +
                                     "months without answering the " +
                                     "mandatory challenge from " +
-                                    "${challenge.challengerName}.",
+                                    "${challenge.challengerName}. The " +
+                                    "belt is vacant now — a top-10 " +
+                                    "contender can fight for it.",
                                 NewsKind.TITLE
                             )
                             notes += "Stripped of the $belt belt — the " +
-                                "mandatory went unanswered for 3 months."
+                                "mandatory went unanswered for 3 months. " +
+                                "The belt is vacant — fight for it as a " +
+                                "top-10 contender."
                             notice = "⚠️ STRIPPED of the $belt belt — " +
-                                "the mandatory went unanswered."
+                                "the mandatory went unanswered. The belt " +
+                                "is vacant now."
                         }
                     } else if (pending >= 2 && !challenge.warned) {
                         kept += challenge.copy(warned = true)
@@ -1840,7 +2151,8 @@ class GameViewModel : ViewModel() {
             notes = notes,
             followersDelta = followersDelta,
             goodwillDelta = goodwillDelta,
-            notice = notice
+            notice = notice,
+            vacantBelts = vacantBelts
         )
     }
 
@@ -2042,14 +2354,36 @@ class GameViewModel : ViewModel() {
         val opponentBelts = _world.value.belts
             .filter { it.holderName == opponent.name }
             .map { it.org }
-        val beltsAtStake = (opponentBelts + career.competitions.beltsHeld)
+        var beltsAtStake = (opponentBelts + career.competitions.beltsHeld)
             .distinct()
+        // v2.1 vacant belt: arranging a fight against a top-10 man
+        // while a belt is vacant puts that belt on the line — the
+        // player is top 10 too, so the bout is a real title fight.
+        var vacantBeltOrg: String? = null
+        if (career.vacantBelts.isNotEmpty() && career.rank <= 10 &&
+            opponent.rank <= 10
+        ) {
+            val org = career.vacantBelts.first()
+            vacantBeltOrg = org.displayName
+            if (org !in beltsAtStake) beltsAtStake += org
+        }
         val bigFight = beltsAtStake.isNotEmpty() ||
             badBloodWith(opponent.name) >= 30
         val gapMonths = if (bigFight) 2 else 1
         val lastBookedKey = career.scheduledFights
             .maxOfOrNull { it.monthKey() } ?: currentKey
-        val fightKey = maxOf(currentKey + gapMonths, lastBookedKey + 1)
+        var fightKey = maxOf(currentKey + gapMonths, lastBookedKey + 1)
+        // v2.1 injury: never book a fight inside the recovery
+        // window — push the date out past recovery.
+        var injuredPushed = false
+        val injury = career.injury
+        if (injury != null) {
+            val earliestKey = currentKey + injury.monthsLeft
+            if (fightKey < earliestKey) {
+                fightKey = earliestKey
+                injuredPushed = true
+            }
+        }
         val fightMonth = (fightKey - 1) % 12 + 1
         val fightYear = (fightKey - 1) / 12
         val venue = posterVenue(opponent.name)
@@ -2061,7 +2395,8 @@ class GameViewModel : ViewModel() {
             month = fightMonth,
             year = fightYear,
             venue = venue,
-            beltsAtStake = beltsAtStake.map { it.displayName }
+            beltsAtStake = beltsAtStake.map { it.displayName },
+            vacantBeltOrg = vacantBeltOrg
         )
         var updatedCareer = career.copy(
             scheduledFights = (career.scheduledFights + scheduled)
@@ -2116,7 +2451,18 @@ class GameViewModel : ViewModel() {
         )
         showNotice(
             "Fight scheduled: vs ${opponent.name} — " +
-                "${scheduled.dateLine()}"
+                scheduled.dateLine() +
+                if (vacantBeltOrg != null) {
+                    " — the vacant $vacantBeltOrg belt is on the line!"
+                } else {
+                    ""
+                } +
+                if (injuredPushed) {
+                    " — moved out while your " +
+                        "${injury?.type?.displayName?.lowercase()} heals."
+                } else {
+                    ""
+                }
         )
         autosave()
     }
@@ -2167,6 +2513,8 @@ class GameViewModel : ViewModel() {
             pressDone = due.pressDone
         )
         fightApplied = false
+        // v2.1 crowd: the crowd bed starts as the fight starts.
+        crowdStart()
         return true
     }
 
@@ -2204,29 +2552,57 @@ class GameViewModel : ViewModel() {
             )
         }
         _fightSession.value = null
+        // v2.1 crowd: no fight, no crowd.
+        crowdStop()
     }
 
+    /**
+     * Weigh-in choice. Trash talk backfires on a big-hearted
+     * opponent (Heart 70+): he feeds off it and walks in fired up
+     * instead of rattled — his round-1 aggression rises instead of
+     * falling, and the result says so plainly.
+     */
     fun applyWeighIn(choice: WeighInChoice) {
         val session = _fightSession.value ?: return
+        val backfires = choice == WeighInChoice.TRASH_TALK &&
+            session.opponent.attributes.heart >= 70
         _fightSession.value = session.copy(
             weighInChoice = choice,
             badBlood = (session.badBlood + choice.badBloodDelta).coerceIn(0, 100),
             playerAggression = choice.playerAggression,
-            oppAggression = choice.oppAggression
+            oppAggression = if (backfires) {
+                5
+            } else {
+                choice.oppAggression
+            },
+            weighInNote = if (backfires) {
+                "It backfired — ${session.opponent.name} feeds off " +
+                    "trash talk. He walks in fired up, not rattled."
+            } else {
+                null
+            }
         )
     }
 
     /**
      * Plays the next round with the chosen strategy. When the round ends the
      * fight, or the distance is reached, the outcome is attached to the
-     * session.
+     * session. v2.1: an answered instinct prompt forces All Out KO for
+     * this round; the picked strategy is remembered for "repeat last";
+     * a badly hurt opponent (under 30 health) raises the one-tap
+     * instinct prompt once per hurt episode.
      */
     fun playRound(strategy: FightStrategy) {
         val session = _fightSession.value ?: return
         val career = _career.value ?: return
         if (session.outcome != null) return
+        val effectiveStrategy = if (session.instinctAllOut) {
+            FightStrategy.ALL_OUT_KO
+        } else {
+            strategy
+        }
         val (updated, result) = simulateRound(
-            session, career.fighter, strategy, career.difficulty, random,
+            session, career.fighter, effectiveStrategy, career.difficulty, random,
             cutmanLevel = career.cutmanLevel
         )
         var final = updated
@@ -2244,11 +2620,38 @@ class GameViewModel : ViewModel() {
                 updated.oppStopped
             val outcome = stoppageOutcome(updated, playerWon, result.endReason)
             final = updated.copy(outcome = outcome)
+            // v2.1 crowd: a stoppage is a big moment — the crowd
+            // roars, then the bed stops with the fight (finishFight
+            // stops it for good).
+            if (result.oppKnockdowns > 0 ||
+                outcome.method == FightMethod.KO ||
+                outcome.method == FightMethod.TKO
+            ) {
+                crowdStart()
+            }
         } else if (updated.currentRound >= updated.totalRounds) {
             val outcome = decideFight(updated, career.difficulty, random)
             final = updated.copy(outcome = outcome)
         }
-        _fightSession.value = final
+        // v2.1 instinct moment: he is badly hurt and the prompt has
+        // not fired for this episode yet.
+        var prompt = final.instinctPrompt
+        var promptShown = final.instinctPromptShown
+        if (final.outcome == null) {
+            if (final.oppHealth >= 50) {
+                // He recovered past 50: a fresh episode can prompt.
+                promptShown = false
+            } else if (final.oppHealth < 30 && !promptShown) {
+                prompt = true
+                promptShown = true
+            }
+        }
+        _fightSession.value = final.copy(
+            lastStrategy = effectiveStrategy,
+            instinctPrompt = prompt,
+            instinctPromptShown = promptShown,
+            instinctAllOut = false
+        )
     }
 
     /**
@@ -2499,7 +2902,37 @@ class GameViewModel : ViewModel() {
                 purse = purseNet
             )
         )
-        _career.value = updated
+        // v2.1 injury: a new lingering injury pushes any booked fight
+        // inside the recovery window out past recovery, keeping
+        // opponent, venue and belts — and the move makes the news.
+        _career.value = run {
+            val newInjury = updated.injury
+            if (lingeringInjury == null || newInjury == null) {
+                updated
+            } else {
+                val injuryNotes = mutableListOf<String>()
+                val postponed = postponeInjuredFights(
+                    updated.scheduledFights, newInjury,
+                    career.year * 12 + career.month, injuryNotes
+                )
+                if (injuryNotes.isNotEmpty()) {
+                    val worldNow = _world.value
+                    _world.value = worldNow.copy(
+                        news = listOf(
+                            NewsItem(
+                                month = worldNow.month,
+                                year = worldNow.year,
+                                headline = "Fight moved while " +
+                                    "${career.fighter.name} heals",
+                                body = injuryNotes.joinToString(" "),
+                                kind = NewsKind.GENERAL
+                            )
+                        ) + worldNow.news
+                    )
+                }
+                updated.copy(scheduledFights = postponed)
+            }
+        }
 
         val world = _world.value
         // Milestone 5: belts change hands. Beating a champion takes his
@@ -2548,13 +2981,38 @@ class GameViewModel : ViewModel() {
                 kind = NewsKind.TITLE
             )
         }
+        // v2.1 vacant belt: winning a bout fought for a vacant belt
+        // wins that belt. Losing leaves it vacant for another day.
+        var vacantBelts = career.vacantBelts
+        val foughtVacantOrg = career.scheduledFights.firstOrNull {
+            it.opponentName == opponent.name &&
+                it.month == career.month && it.year == career.year
+        }?.vacantBeltOrg
+        if (outcome.playerWon && foughtVacantOrg != null) {
+            val org = BeltOrg.values().firstOrNull {
+                it.displayName == foughtVacantOrg
+            }
+            if (org != null && org !in newBeltsHeld) {
+                newBeltsHeld += org
+                vacantBelts = vacantBelts - org
+                beltNews += NewsItem(
+                    month = world.month,
+                    year = world.year,
+                    headline = "${career.fighter.name} wins the " +
+                        "vacant ${org.displayName} title!",
+                    body = "The vacant ${org.displayName} belt has a " +
+                        "new holder after ${opponent.name} was beaten.",
+                    kind = NewsKind.TITLE
+                )
+            }
+        }
         // Milestone 6 (v2): the first belt is the trainer's moment too.
         val firstTitleWon = career.competitions.beltsHeld.isEmpty() &&
             newBeltsHeld.isNotEmpty()
         if (newBeltsHeld != career.competitions.beltsHeld ||
             newTitleDefences != career.competitions.titleDefences
         ) {
-            _career.value = updated.copy(
+            _career.value = (_career.value ?: updated).copy(
                 competitions = career.competitions.copy(
                     beltsHeld = newBeltsHeld,
                     titleDefences = newTitleDefences
@@ -2563,7 +3021,8 @@ class GameViewModel : ViewModel() {
                 // mandatory clock — 6 months from here.
                 lastDefenceKey = career.year * 12 + career.month,
                 firstTitleWithTrainer = career.firstTitleWithTrainer ||
-                    firstTitleWon
+                    firstTitleWon,
+                vacantBelts = vacantBelts
             )
         }
         val updatedFighters = world.fighters.map { rosterFighter ->
@@ -2727,9 +3186,45 @@ class GameViewModel : ViewModel() {
                         afterTournament.followersDelta).coerceAtLeast(0)
                 )
             }
+            // v2.1 ledger: a tournament prize is posted through
+            // postMoney, so the ledger line and the cash agree.
+            if (afterTournament.moneyLines.isNotEmpty()) {
+                var prizeCareer = _career.value ?: updated
+                var prizeLedger = prizeCareer.moneyLedger
+                var prizeCash = prizeCareer.cash
+                var prizeNet = prizeCareer.netWorth
+                for (line in afterTournament.moneyLines) {
+                    val posted = postMoney(
+                        prizeLedger, prizeCareer.month, prizeCareer.year,
+                        prizeCash, line.label, line.amount
+                    )
+                    prizeLedger = posted.first
+                    prizeCash = posted.second
+                    prizeNet += line.amount
+                }
+                _career.value = prizeCareer.copy(
+                    cash = prizeCash,
+                    netWorth = prizeNet,
+                    moneyLedger = prizeLedger
+                )
+            }
         }
         // The fight is over and its result is in the career: autosave now.
         autosave()
+        // v2.1 crowd: the fight is over, the crowd bed stops.
+        crowdStop()
+        // v2.1 records: a new #1 in the record book is celebrated once.
+        val liveCareer = _career.value ?: updated
+        val newRecordLabels = detectNewRecords(liveCareer)
+        if (newRecordLabels.isNotEmpty()) {
+            _career.value = liveCareer.copy(
+                newRecords = liveCareer.newRecords + newRecordLabels
+            )
+            showNotice(
+                "🏆 NEW RECORD! ${newRecordLabels.joinToString(", ")} — " +
+                    "you are #1."
+            )
+        }
         // Milestone 6 (v2): the shared celebration — the trainer finally
         // has his champion. Shown after the autosave so the notice
         // is not overwritten by the "Autosaved" note.
@@ -2831,6 +3326,8 @@ class GameViewModel : ViewModel() {
     fun clearFight() {
         _fightSession.value = null
         fightApplied = false
+        // v2.1 crowd: the fight is gone, so is the crowd bed.
+        crowdStop()
     }
 
     /** v2 challenges: accept — books the fight with the normal
@@ -3102,6 +3599,19 @@ class GameViewModel : ViewModel() {
     ): CampResult? {
         val career = _career.value ?: return null
         if (career.campDoneThisMonth) return null
+        // v2.1 injury: no training with an injury — rest first.
+        // The state is left untouched.
+        if (career.injury != null) {
+            val injuryName = career.injury.type.displayName.lowercase()
+            showNotice(
+                if (career.injury.type == InjuryType.BROKEN_HAND) {
+                    "You cannot train with a broken hand — rest first"
+                } else {
+                    "You cannot train with a $injuryName — rest first"
+                }
+            )
+            return null
+        }
         if (career.cash < length.cost) return null
         val opponentStyle = _fightSession.value?.opponent?.style
             // v2 scheduling: in the gap before a fight there is no
@@ -3170,9 +3680,15 @@ class GameViewModel : ViewModel() {
         }
         val adjusted = result.copy(deltas = scaledDeltas, diary = diary)
         val newAttributes = career.fighter.attributes.plus(scaledDeltas)
+        // v2.1 ledger: the camp fee is posted, so the ledger shows it.
+        val campPosted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Training camp — ${length.displayName}", -length.cost
+        )
         _career.value = career.copy(
             fighter = career.fighter.copy(attributes = newAttributes),
-            cash = career.cash - length.cost,
+            cash = campPosted.second,
+            moneyLedger = campPosted.first,
             netWorth = career.netWorth - length.cost,
             condition = (career.condition + result.conditionDelta)
                 .coerceIn(0, 100),
@@ -3267,9 +3783,14 @@ class GameViewModel : ViewModel() {
         val career = _career.value ?: return false
         if (career.cash < level.cost) return false
         if (level.ordinal <= career.gymLevel.ordinal) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Gym — ${level.displayName}", -level.cost
+        )
         _career.value = career.copy(
             gymLevel = level,
-            cash = career.cash - level.cost,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth - level.cost
         )
         return true
@@ -3288,8 +3809,13 @@ class GameViewModel : ViewModel() {
         val cost = marketPrice(asset, career.marketReturns) * shares
         if (career.cash < cost) return false
         val held = (career.marketHoldings[assetId] ?: 0) + shares
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Bought $shares × ${asset.name}", -cost
+        )
         _career.value = career.copy(
-            cash = career.cash - cost,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth - cost,
             marketHoldings = career.marketHoldings + (assetId to held),
             marketInvested = career.marketInvested + cost
@@ -3315,8 +3841,13 @@ class GameViewModel : ViewModel() {
         } else {
             career.marketHoldings + (assetId to (held - shares))
         }
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Sold $shares × ${asset.name}", proceeds
+        )
         _career.value = career.copy(
-            cash = career.cash + proceeds,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth + proceeds,
             marketHoldings = holdings,
             marketInvested = (career.marketInvested - basis).coerceAtLeast(0L)
@@ -3330,8 +3861,13 @@ class GameViewModel : ViewModel() {
         if (career.businesses.any { it.id == defId }) return false
         val def = BUSINESS_DEFS.find { it.id == defId } ?: return false
         if (career.cash < def.cost) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Bought business — ${def.name}", -def.cost
+        )
         _career.value = career.copy(
-            cash = career.cash - def.cost,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth - def.cost,
             businesses = career.businesses + OwnedBusiness(defId, 1)
         )
@@ -3346,8 +3882,13 @@ class GameViewModel : ViewModel() {
         val def = BUSINESS_DEFS.find { it.id == defId } ?: return false
         val cost = businessUpgradeCost(def, owned.level)
         if (career.cash < cost) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Upgraded business — ${def.name}", -cost
+        )
         _career.value = career.copy(
-            cash = career.cash - cost,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth - cost,
             businesses = career.businesses.map {
                 if (it.id == defId) it.copy(level = it.level + 1) else it
@@ -3362,8 +3903,13 @@ class GameViewModel : ViewModel() {
         val owned = career.businesses.find { it.id == defId } ?: return false
         val def = BUSINESS_DEFS.find { it.id == defId } ?: return false
         val value = businessSellValue(def, owned.level)
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Sold business — ${def.name}", value
+        )
         _career.value = career.copy(
-            cash = career.cash + value,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth + value,
             businesses = career.businesses.filter { it.id != defId }
         )
@@ -3376,8 +3922,13 @@ class GameViewModel : ViewModel() {
         if (career.homeId != null) return false
         val def = PROPERTY_DEFS.find { it.id == defId } ?: return false
         if (career.cash < def.cost) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Bought home — ${def.name}", -def.cost
+        )
         _career.value = career.copy(
-            cash = career.cash - def.cost,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth - def.cost,
             homeId = defId
         )
@@ -3390,8 +3941,13 @@ class GameViewModel : ViewModel() {
         val def = PROPERTY_DEFS.find { it.id == career.homeId }
             ?: return false
         val value = propertySellValue(def)
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Sold home — ${def.name}", value
+        )
         _career.value = career.copy(
-            cash = career.cash + value,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth + value,
             homeId = null
         )
@@ -3404,8 +3960,13 @@ class GameViewModel : ViewModel() {
         if (defId in career.luxuryOwned) return false
         val def = LUXURY_DEFS.find { it.id == defId } ?: return false
         if (career.cash < def.cost) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Bought luxury — ${def.name}", -def.cost
+        )
         _career.value = career.copy(
-            cash = career.cash - def.cost,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth - def.cost,
             luxuryOwned = career.luxuryOwned + defId,
             followers = career.followers + def.followers
@@ -3419,8 +3980,13 @@ class GameViewModel : ViewModel() {
         if (defId !in career.luxuryOwned) return false
         val def = LUXURY_DEFS.find { it.id == defId } ?: return false
         val value = luxurySellValue(def)
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Sold luxury — ${def.name}", value
+        )
         _career.value = career.copy(
-            cash = career.cash + value,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth + value,
             luxuryOwned = career.luxuryOwned - defId
         )
@@ -3444,8 +4010,13 @@ class GameViewModel : ViewModel() {
     fun sendMoneyHome(amount: Long): Boolean {
         val career = _career.value ?: return false
         if (amount <= 0 || career.cash < amount) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Sent money home", -amount
+        )
         _career.value = career.copy(
-            cash = career.cash - amount,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth - amount,
             familySent = career.familySent + amount,
             morale = (career.morale + 3).coerceAtMost(100)
@@ -3481,8 +4052,13 @@ class GameViewModel : ViewModel() {
     fun depositSavings(amount: Long): Boolean {
         val career = _career.value ?: return false
         if (amount <= 0 || career.cash < amount) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Deposit to savings", -amount
+        )
         _career.value = career.copy(
-            cash = career.cash - amount,
+            cash = posted.second,
+            moneyLedger = posted.first,
             savings = career.savings + amount
         )
         return true
@@ -3492,8 +4068,13 @@ class GameViewModel : ViewModel() {
     fun withdrawSavings(amount: Long): Boolean {
         val career = _career.value ?: return false
         if (amount <= 0 || career.savings < amount) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Withdrawal from savings", amount
+        )
         _career.value = career.copy(
-            cash = career.cash + amount,
+            cash = posted.second,
+            moneyLedger = posted.first,
             savings = career.savings - amount
         )
         return true
@@ -3504,8 +4085,13 @@ class GameViewModel : ViewModel() {
         val career = _career.value ?: return false
         if (amount <= 0) return false
         if (career.loan + amount > maxLoan(career.rank)) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Bank loan", amount
+        )
         _career.value = career.copy(
-            cash = career.cash + amount,
+            cash = posted.second,
+            moneyLedger = posted.first,
             loan = career.loan + amount
         )
         return true
@@ -3517,8 +4103,13 @@ class GameViewModel : ViewModel() {
         if (amount <= 0) return false
         val paid = minOf(amount, career.loan, career.cash)
         if (paid <= 0) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Loan repayment", -paid
+        )
         _career.value = career.copy(
-            cash = career.cash - paid,
+            cash = posted.second,
+            moneyLedger = posted.first,
             loan = career.loan - paid
         )
         return true
@@ -3800,6 +4391,10 @@ class GameViewModel : ViewModel() {
         if (career.stable.size >= 3) return false
         if (career.cash < 500L) return false
         if (career.stable.any { it.name == fighter.name }) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Signed ${fighter.name} to the stable", -500L
+        )
         _career.value = career.copy(
             stable = career.stable + StableFighter(
                 name = fighter.name,
@@ -3808,7 +4403,8 @@ class GameViewModel : ViewModel() {
                 losses = fighter.losses,
                 monthlyPurse = (fighter.rating * 10).toLong()
             ),
-            cash = career.cash - 500L,
+            cash = posted.second,
+            moneyLedger = posted.first,
             netWorth = career.netWorth - 500L
         )
         return true
@@ -4062,24 +4658,44 @@ class GameViewModel : ViewModel() {
     private val _saveNotice = MutableStateFlow<String?>(null)
     val saveNotice: StateFlow<String?> = _saveNotice.asStateFlow()
 
+    /** v2.1 notices queue: notices wait their turn instead of the
+     * last one winning — the first-title celebration is no longer
+     * overwritten by the goal notice that follows it. The dashboard
+     * clears the shown notice after 4s, which pops the next one. */
+    private val noticeQueue = ArrayDeque<String>()
+
     fun clearSaveNotice() {
-        _saveNotice.value = null
+        _saveNotice.value = if (noticeQueue.isNotEmpty()) {
+            noticeQueue.removeFirst()
+        } else {
+            null
+        }
     }
 
-    /** Shows a one-off note on the dashboard (e.g. export results). */
+    /** Shows a one-off note on the dashboard (e.g. export results).
+     * Queued behind any note already showing; an exact repeat of the
+     * note showing (or already queued) is dropped, so the autosave
+     * note can never flood the queue. */
     fun showNotice(text: String) {
-        _saveNotice.value = text
+        if (text == _saveNotice.value || text in noticeQueue) return
+        if (_saveNotice.value == null) {
+            _saveNotice.value = text
+        } else {
+            noticeQueue.addLast(text)
+        }
     }
 
     /** Saves the current career and world into a slot (1-3). */
     fun saveGame(context: Context, slot: Int) {
         val career = _career.value ?: return
         val ok = SaveManager.save(context, slot, career, _world.value)
-        _saveNotice.value = if (ok) {
-            "Saved to Slot $slot"
-        } else {
-            "Save failed — try again"
-        }
+        showNotice(
+            if (ok) {
+                "Saved to Slot $slot"
+            } else {
+                "Save failed — try again"
+            }
+        )
     }
 
     /** Loads a slot into the live game. Returns false when empty. */
@@ -4122,7 +4738,7 @@ class GameViewModel : ViewModel() {
         val ok = SaveManager.save(
             context, SaveManager.AUTOSAVE_SLOT, career, _world.value
         )
-        if (ok) _saveNotice.value = "✓ Autosaved"
+        if (ok) showNotice("✓ Autosaved")
     }
 
     /**
@@ -4162,7 +4778,7 @@ class GameViewModel : ViewModel() {
         } ?: return false
         val ok = SaveManager.importRaw(context, text)
         if (ok) {
-            _saveNotice.value = "Save imported — use Continue on the title screen"
+            showNotice("Save imported — use Continue on the title screen")
         }
         return ok
     }
