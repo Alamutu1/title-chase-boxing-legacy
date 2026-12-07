@@ -78,6 +78,95 @@ def kd_chance_new(is_big, punch_mult, power, killer, chin, dur, health, traits):
     return max(0.002, min(0.20, c))
 
 
+def score_round_new(p_dmg, o_dmg, p_kds, o_kds, ph, oh, p_stam, o_stam, rng):
+    """Mirror of the v2 Kotlin round scoring. Returns (round_winner,
+    [(p, o) x 3]) where round_winner is 1 (player), -1 (opponent) or 0
+    (even). A knockdown ALWAYS costs the round: the man who scored
+    more knockdowns wins it 10-8 (one) or 10-7 (two+), even if he was
+    behind on punch damage. A hurt or gassed man cannot win an
+    otherwise even round. Only a genuinely even round goes to the
+    judges' lean, one judge at a time."""
+    kd_edge = o_kds - p_kds  # > 0: player scored more KDs
+    p_hurt, o_hurt = ph < 30, oh < 30
+    p_gassed, o_gassed = p_stam <= 20, o_stam <= 20
+    if kd_edge > 0:
+        winner = 1
+    elif kd_edge < 0:
+        winner = -1
+    elif p_dmg > o_dmg + 2:
+        winner = 1
+    elif o_dmg > p_dmg + 2:
+        winner = -1
+    elif o_hurt and not p_hurt:
+        winner = 1
+    elif p_hurt and not o_hurt:
+        winner = -1
+    elif o_gassed and not p_gassed:
+        winner = 1
+    elif p_gassed and not o_gassed:
+        winner = -1
+    elif p_dmg > o_dmg:
+        winner = 1
+    elif o_dmg > p_dmg:
+        winner = -1
+    else:
+        winner = 0
+    cards = []
+    for _ in range(3):
+        if winner != 0:
+            kd = abs(kd_edge)
+            if winner > 0:
+                cards.append((10, 8) if kd == 1 else (10, 7) if kd >= 2 else (10, 9))
+            else:
+                cards.append((8, 10) if kd == 1 else (7, 10) if kd >= 2 else (9, 10))
+        else:
+            # genuinely even: judge lean ~0.565 (avg judge lean 0.53
+            # blended with NORMAL home bias 0.6)
+            cards.append((10, 9) if rng.random() < 0.565 else (9, 10))
+    return winner, cards
+
+
+def score_round_old(p_dmg, o_dmg, p_kds, o_kds, rng):
+    """Mirror of the pre-v2 Kotlin round scoring: damage margin > 2
+    decides the round; the knockdown edge only matters when it agrees
+    with the damage winner; even rounds are a lean coin flip."""
+    if p_dmg > o_dmg + 2:
+        winner = 1
+    elif o_dmg > p_dmg + 2:
+        winner = -1
+    else:
+        winner = 0
+    kd_edge = o_kds - p_kds
+    cards = []
+    for _ in range(3):
+        lean = winner if winner != 0 else (1 if rng.random() < 0.565 else -1)
+        if lean > 0 and kd_edge > 0:
+            cards.append((10, 8))
+        elif lean > 0:
+            cards.append((10, 9))
+        elif lean < 0 and kd_edge < 0:
+            cards.append((8, 10))
+        elif lean < 0:
+            cards.append((9, 10))
+        else:
+            cards.append((10, 10))
+    return winner, cards
+
+
+def decide(cards_p, cards_o, rounds_p, rounds_o, rng):
+    """Majority of the three cards; robbery 3% in close fights only."""
+    judge_wins = [1 if p > o else -1 if o > p else 0
+                  for p, o in zip(cards_p, cards_o)]
+    pw = judge_wins.count(1)
+    ow = judge_wins.count(-1)
+    winner = 1 if pw > ow else -1 if ow > pw else 0
+    robbery = False
+    if winner == 1 and abs(rounds_p - rounds_o) <= 1 and rng.random() < 0.03:
+        winner = -1
+        robbery = True
+    return winner, robbery
+
+
 def beat_count_chance(chin, heart, recovery, health, extra_kds):
     c = (0.62 + (chin - 60) * 0.006 + (heart - 60) * 0.006
          + (recovery - 60) * 0.003 + health * 0.003 - 0.20 * extra_kds)
@@ -101,9 +190,14 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
     ev = dict(kd_on_opp=0, kd_on_player=0, count_outs=0, beats=0,
               counts=0, p_cut=False, o_cut=False, p_swell=False,
               o_swell=False, ref_stop=False, doctor_stop=False,
-              method="DECISION", rounds=ROUNDS)
+              method="DECISION", rounds=ROUNDS,
+              judge_p=[0, 0, 0], judge_o=[0, 0, 0],
+              rounds_p=0, rounds_o=0, true_rounds_p=0, true_rounds_o=0,
+              dmg_p=0, dmg_o=0, kd_violations=0,
+              dec_winner=0, robbery=False, true_winner=0, dmg_winner=0)
     for rnd in range(1, ROUNDS + 1):
         p_kds = o_kds = 0
+        p_dmg = o_dmg = 0
         p_hurt_shown = o_hurt_shown = False
         for _ in range(EXCHANGES):
             # ---- player attacks ----
@@ -123,6 +217,7 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                 if ev["o_cut"]:
                     dealt = max(1, round(dealt * 1.1))
                 oh -= dealt
+                p_dmg += dealt
                 act, mult = pick_action(BIG_ACTIONS if big else NORMAL_ACTIONS, rng)
                 kd = False
                 if new_model:
@@ -135,6 +230,8 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                         kd = True
                 if kd:
                     oh -= 12 if not new_model else 8
+                    if new_model:
+                        p_dmg += 8  # v2: the fall is damage dealt
                     o_kds += 1
                     ev["kd_on_opp"] += 1
                     ev["counts"] += 1
@@ -144,6 +241,7 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                                 max(oh, 0), o_kds - 1):
                             ev["beats"] += 1
                             oh -= 5
+                            p_dmg += 5  # v2: the rise is damage dealt
                             o_stam = max(5, o_stam - 10)
                             if o_kds >= 3:
                                 ev["method"] = "TKO"
@@ -194,6 +292,7 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                 if ev["p_cut"]:
                     dealt = max(1, round(dealt * 1.1))
                 ph -= dealt
+                o_dmg += dealt
                 act, mult = pick_action(BIG_ACTIONS if big else NORMAL_ACTIONS, rng)
                 kd = False
                 if new_model:
@@ -206,6 +305,8 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                         kd = True
                 if kd:
                     ph -= 12 if not new_model else 8
+                    if new_model:
+                        o_dmg += 8  # v2: the fall is damage dealt
                     p_kds += 1
                     ev["kd_on_player"] += 1
                     ev["counts"] += 1
@@ -215,6 +316,7 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                                 max(ph, 0), p_kds - 1):
                             ev["beats"] += 1
                             ph -= 5
+                            o_dmg += 5  # v2: the rise is damage dealt
                             p_stam = max(5, p_stam - 10)
                             if p_kds >= 3:
                                 ev["method"] = "TKO"
@@ -250,11 +352,52 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                     ev["method"] = "TKO"
                     ev["rounds"] = rnd
                     return finish_lingering(ev, rng)
+        # ---- round scoring (mirror of FightSim.kt) ----
+        if new_model:
+            rw, cards = score_round_new(p_dmg, o_dmg, p_kds, o_kds,
+                                        ph, oh, p_stam, o_stam, rng)
+        else:
+            rw, cards = score_round_old(p_dmg, o_dmg, p_kds, o_kds, rng)
+        ev["dmg_p"] += p_dmg
+        ev["dmg_o"] += o_dmg
+        if rw == 1:
+            ev["true_rounds_p"] += 1
+        elif rw == -1:
+            ev["true_rounds_o"] += 1
+        rc_p = rc_o = 0
+        for j, (ps, os_) in enumerate(cards):
+            ev["judge_p"][j] += ps
+            ev["judge_o"][j] += os_
+            if ps > os_:
+                rc_p += 1
+            else:
+                rc_o += 1
+        if rc_p >= 2:
+            ev["rounds_p"] += 1
+        elif rc_o >= 2:
+            ev["rounds_o"] += 1
+        # A knockdown round must go to the man who scored it, on all
+        # three cards. Any violation is a scoring bug, not noise.
+        if o_kds > p_kds and any(ps <= os_ for ps, os_ in cards):
+            ev["kd_violations"] += 1
+        if p_kds > o_kds and any(os_ <= ps for ps, os_ in cards):
+            ev["kd_violations"] += 1
         # between rounds
         ph = min(100, ph + pa["recovery"] // 8)
         oh = min(100, oh + oa["recovery"] // 8)
         p_stam = min(100, p_stam + 8 + pa["recovery"] // 6)
         o_stam = min(100, o_stam + 8 + oa["recovery"] // 6)
+    # ---- decision (only fights that go the distance) ----
+    if ev["method"] == "DECISION":
+        winner, robbery = decide(ev["judge_p"], ev["judge_o"],
+                                 ev["rounds_p"], ev["rounds_o"], rng)
+        ev["dec_winner"] = winner
+        ev["robbery"] = robbery
+        ev["true_winner"] = (1 if ev["true_rounds_p"] > ev["true_rounds_o"]
+                             else -1 if ev["true_rounds_o"] > ev["true_rounds_p"]
+                             else 0)
+        ev["dmg_winner"] = (1 if ev["dmg_p"] > ev["dmg_o"]
+                            else -1 if ev["dmg_o"] > ev["dmg_p"] else 0)
     return finish_lingering(ev, rng)
 
 
@@ -264,10 +407,14 @@ def run(new_model, seed=7):
     print(f"{'archetype':28} {'fights w/ KD':>12} {'KD/fight':>9} "
           f"{'KD on opp':>9} {'KD on you':>9} {'count-outs':>10} {'beat%':>6} "
           f"{'injury':>7} {'lingering':>9}")
+    print(f"{'':28} {'decisions':>12} {'dec agrees':>9} "
+          f"{'clear agree':>9} {'robberies':>9} {'KD viol':>9}")
     for name, (pa, oa, pt, ot) in ARCHETYPES.items():
         tot_kd = tot_inj = tot_co = tot_counts = tot_beats = tot_ling = 0
         tot_ko = tot_kp = 0
         fights_with_kd = 0
+        dec_n = dec_agree = clear_n = clear_agree = rob_n = kd_viol = 0
+        clear_wrong = clear_draw = 0
         for _ in range(N):
             ev = simulate_one(pa, oa, pt, ot, new_model, rng)
             kds = ev["kd_on_opp"] + ev["kd_on_player"]
@@ -282,11 +429,34 @@ def run(new_model, seed=7):
             tot_counts += ev["counts"]
             tot_beats += ev["beats"]
             tot_ling += 1 if ev.get("lingering") else 0
+            kd_viol += ev["kd_violations"]
+            if ev["method"] == "DECISION":
+                dec_n += 1
+                tw, dw, w = ev["true_winner"], ev["dmg_winner"], ev["dec_winner"]
+                if tw != 0 and tw == dw:
+                    clear_n += 1
+                    if w == tw:
+                        clear_agree += 1
+                    elif w == 0:
+                        clear_draw += 1
+                    else:
+                        clear_wrong += 1
+                if w == tw and w != 0:
+                    dec_agree += 1
+                if ev["robbery"]:
+                    rob_n += 1
         beat_pct = (100.0 * tot_beats / tot_counts) if tot_counts else 0.0
         print(f"{name:28} {100.0*fights_with_kd/N:11.1f}% {tot_kd/N:9.2f} "
               f"{tot_ko/N:9.2f} {tot_kp/N:9.2f} "
               f"{100.0*tot_co/N:9.1f}% {beat_pct:5.1f}% "
               f"{100.0*tot_inj/N:6.1f}% {100.0*tot_ling/N:8.1f}%")
+        print(f"{'':28} {dec_n:12d} {100.0*dec_agree/max(dec_n, 1):8.1f}% "
+              f"{100.0*clear_agree/max(clear_n, 1):8.1f}% "
+              f"{100.0*rob_n/max(dec_n, 1):8.1f}% {kd_viol:9d}")
+        print(f"{'':28} {'clear fights':>12} {'wrong winner':>9} "
+              f"{'draws':>9}")
+        print(f"{'':28} {clear_n:12d} {100.0*clear_wrong/max(clear_n, 1):8.1f}% "
+              f"{100.0*clear_draw/max(clear_n, 1):8.1f}%")
     print()
 
 
