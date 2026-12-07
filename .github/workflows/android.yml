@@ -52,6 +52,9 @@ jobs:
           fi
           mkdir -p keystore
           echo "$KEYSTORE_B64" | base64 -d > keystore/title-chase-release.jks
+          echo "keystore bytes: $(wc -c < keystore/title-chase-release.jks)"
+          echo "keystore sha256: $(sha256sum keystore/title-chase-release.jks | cut -d' ' -f1)"
+          echo "base64 chars: $(printf '%s' "$KEYSTORE_B64" | wc -c)"
           cat > local.properties <<EOF
           release.keystore.path=keystore/title-chase-release.jks
           release.keystore.alias=$KEY_ALIAS
