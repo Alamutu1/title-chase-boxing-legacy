@@ -211,7 +211,12 @@ fun TimelineScreen(
     val nodes = careerTimeline(career, world)
     var expandedIndex by remember { mutableStateOf<Int?>(null) }
 
-    ScreenScaffold(section = SectionId.TIMELINE, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.TIMELINE,
+        onBack = onBack,
+        hint = "Scroll your story from the start, and tap a fight " +
+            "node to see how it ended."
+    ) {
         SectionHeader(section = SectionId.TIMELINE, title = "Your Story")
 
         Spacer(modifier = Modifier.height(16.dp))
