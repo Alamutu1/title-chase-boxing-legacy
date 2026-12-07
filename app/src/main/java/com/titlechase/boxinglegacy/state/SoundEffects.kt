@@ -2,7 +2,6 @@ package com.titlechase.boxinglegacy.state
 
 import android.content.Context
 import android.media.MediaPlayer
-import com.titlechase.boxinglegacy.R
 
 /**
  * Ring-bell sound effect (res/raw/bell.ogg, composed in code for this
@@ -32,7 +31,16 @@ object SoundEffects {
                 existing.start()
                 return
             }
-            val media = MediaPlayer.create(app, R.raw.bell) ?: return
+            // Resolved by NAME, not by R.raw: the bell file is a
+            // binary the connector cannot push, so it may not be in
+            // the repo yet. If it is missing, id is 0 and the bell
+            // simply stays silent — the build still compiles, and
+            // the bell starts ringing the moment the file lands.
+            val resId = app.resources.getIdentifier(
+                "bell", "raw", app.packageName
+            )
+            if (resId == 0) return
+            val media = MediaPlayer.create(app, resId) ?: return
             media.isLooping = false
             media.setVolume(volume, volume)
             media.setOnCompletionListener {

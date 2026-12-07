@@ -5,9 +5,11 @@ import android.content.Context
 /**
  * Every persisted player setting, in one place (SharedPreferences
  * "title_chase_prefs"): music on/off and volume, sound-effects
- * volume (bell, crowd), commentary speed, font size, and the
- * first-launch flag. Defaults are the ones a new player expects:
- * music on, Normal speed, Normal font size.
+ * volume (bell, crowd), commentary speed, font size, the
+ * first-launch flag, the quick-tutorial flag, the haptics on/off
+ * flag, and the coach's one-time tip flags. Defaults are the ones a
+ * new player expects: music on, haptics on, Normal speed, Normal
+ * font size.
  */
 object GameSettings {
     private const val PREFS = "title_chase_prefs"
@@ -18,6 +20,10 @@ object GameSettings {
     private const val KEY_FONT_SCALE = "font_scale"
     private const val KEY_INTRO_SEEN = "intro_seen"
     private const val KEY_SPLASH_LINE = "splash_line_index"
+    private const val KEY_TUTORIAL_SEEN = "tutorial_seen"
+    private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+    private const val KEY_COACH_STRATEGY_SEEN = "coach_strategy_seen"
+    private const val KEY_COACH_FIGHT_SEEN = "coach_fight_seen"
 
     /** The splash hype line, rotating each launch so it stays fresh. */
     fun nextSplashLineIndex(context: Context, count: Int): Int {
@@ -89,6 +95,47 @@ object GameSettings {
     fun setIntroSeen(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_INTRO_SEEN, true).apply()
+    }
+
+    /** The 6-card quick tutorial: shown once, after the story intro. */
+    fun hasSeenTutorial(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_TUTORIAL_SEEN, false)
+
+    fun setTutorialSeen(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_TUTORIAL_SEEN, true).apply()
+    }
+
+    /** Fight haptics (vibration). Default ON; the player can turn it
+     * off in Settings, next to the sound controls. */
+    fun isHapticsEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_HAPTICS_ENABLED, true)
+
+    fun setHapticsEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_HAPTICS_ENABLED, enabled).apply()
+    }
+
+    /** The coach's one-time tips on the strategy screen and the
+     * live fight screen. Each shows once, then never again. */
+    fun hasSeenCoachStrategy(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_COACH_STRATEGY_SEEN, false)
+
+    fun setCoachStrategySeen(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_COACH_STRATEGY_SEEN, true).apply()
+    }
+
+    fun hasSeenCoachFight(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_COACH_FIGHT_SEEN, false)
+
+    fun setCoachFightSeen(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_COACH_FIGHT_SEEN, true).apply()
     }
 }
 

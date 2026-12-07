@@ -9,6 +9,8 @@ import com.titlechase.boxinglegacy.model.BeltHolder
 import com.titlechase.boxinglegacy.model.BeltOrg
 import com.titlechase.boxinglegacy.model.CareerState
 import com.titlechase.boxinglegacy.model.CompetitionState
+import com.titlechase.boxinglegacy.model.Challenge
+import com.titlechase.boxinglegacy.model.ChallengeKind
 import com.titlechase.boxinglegacy.model.CupStage
 import com.titlechase.boxinglegacy.model.CupState
 import com.titlechase.boxinglegacy.model.Difficulty
@@ -24,6 +26,7 @@ import com.titlechase.boxinglegacy.model.defaultFriends
 import com.titlechase.boxinglegacy.model.GymLevel
 import com.titlechase.boxinglegacy.model.Injury
 import com.titlechase.boxinglegacy.model.InjuryType
+import com.titlechase.boxinglegacy.model.MoneyEntry
 import com.titlechase.boxinglegacy.model.NationsStage
 import com.titlechase.boxinglegacy.model.NationsState
 import com.titlechase.boxinglegacy.model.NewsItem
@@ -36,6 +39,7 @@ import com.titlechase.boxinglegacy.model.Rivalry
 import com.titlechase.boxinglegacy.model.SPONSOR_POOL
 import com.titlechase.boxinglegacy.model.StableFighter
 import com.titlechase.boxinglegacy.model.StaffLevel
+import com.titlechase.boxinglegacy.model.ScheduledFight
 import com.titlechase.boxinglegacy.model.Style
 import com.titlechase.boxinglegacy.model.TRAINER_POOL
 import com.titlechase.boxinglegacy.model.TournamentStage
@@ -48,6 +52,8 @@ import com.titlechase.boxinglegacy.model.WeightDivision
 import com.titlechase.boxinglegacy.model.Stance
 import com.titlechase.boxinglegacy.model.Trait
 import com.titlechase.boxinglegacy.model.WorldState
+import com.titlechase.boxinglegacy.model.RosterFighter
+import com.titlechase.boxinglegacy.model.WorldFightResult
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -365,6 +371,23 @@ object SaveManager {
                 put("purse", h.purse)
             }
         }))
+        // v2 scheduling: future fights, with the press hype built in
+        // the gap. Optional on load, so older saves load with none.
+        root.put("scheduledFights", JSONArray(c.scheduledFights.map { s ->
+            JSONObject().apply {
+                put("opp", s.opponentName)
+                put("record", s.opponentRecord)
+                put("rank", s.opponentRank)
+                put("style", s.opponentStyle.name)
+                put("month", s.month)
+                put("year", s.year)
+                put("venue", s.venue)
+                put("belts", JSONArray(s.beltsAtStake))
+                put("hype", s.hype)
+                put("pressDone", s.pressDone)
+                put("tag", s.tournamentTag ?: JSONObject.NULL)
+            }
+        }))
         // Milestone 6 (v2): feed replies, posters, earnings, goals and
         // the trainer bond — all optional on load, so older saves load
         // with the defaults.
@@ -387,7 +410,43 @@ object SaveManager {
         root.put("careerEarnings", c.careerEarnings)
         root.put("completedGoalIds", JSONArray(c.completedGoalIds))
         root.put("trainerBond", c.trainerBond)
+        root.put("trainerBondCutUsed", c.trainerBondCutUsed)
         root.put("firstTitleWithTrainer", c.firstTitleWithTrainer)
+        // v2 challenges: pending challenges, all optional on load so
+        // older saves load with none.
+        root.put("challenges", JSONArray(c.challenges.map { ch ->
+            JSONObject().apply {
+                put("name", ch.challengerName)
+                put("record", ch.challengerRecord)
+                put("rank", ch.challengerRank)
+                put("kind", ch.kind.name)
+                put("belt", ch.beltOrg ?: JSONObject.NULL)
+                put("month", ch.issuedMonth)
+                put("year", ch.issuedYear)
+                put("purse", ch.purseOffer)
+                put("warned", ch.warned)
+                put("negotiated", ch.negotiated)
+                put("wentPublic", ch.wentPublic)
+            }
+        }))
+        // v2 accurate money: the ledger (newest last, capped at 60),
+        // unpaid-month counters, months since the last purse, and the
+        // last title defence. All optional on load, so older saves
+        // load with an empty ledger and zero counters.
+        root.put("moneyLedger", JSONArray(c.moneyLedger.takeLast(60).map { e ->
+            JSONObject().apply {
+                put("month", e.month)
+                put("year", e.year)
+                put("label", e.label)
+                put("amount", e.amount)
+                put("balanceAfter", e.balanceAfter)
+            }
+        }))
+        root.put("trainerUnpaidMonths", c.trainerUnpaidMonths)
+        root.put("cutmanUnpaidMonths", c.cutmanUnpaidMonths)
+        root.put("doctorUnpaidMonths", c.doctorUnpaidMonths)
+        root.put("monthsWithoutPurse", c.monthsWithoutPurse)
+        root.put("lastDefenceKey", c.lastDefenceKey)
         return root
     }
 
@@ -407,11 +466,13 @@ object SaveManager {
                 put("year", c.tournament.year)
                 put("stage", c.tournament.stage.name)
                 put("groupWins", c.tournament.groupWins)
+                put("groupBouts", c.tournament.groupBouts)
                 put("note", c.tournament.note)
             })
             put("cup", JSONObject().apply {
                 put("year", c.cup.year)
                 put("stage", c.cup.stage.name)
+                put("entered", c.cup.entered)
                 put("note", c.cup.note)
             })
             put("nations", JSONObject().apply {
@@ -604,6 +665,68 @@ object SaveManager {
                 )
             }
         }
+        // v2 scheduling: every field is optional, so saves written
+        // before this build load with no scheduled fights.
+        val scheduledFights = mutableListOf<ScheduledFight>()
+        o.optJSONArray("scheduledFights")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val sj = arr.getJSONObject(i)
+                val belts = mutableListOf<String>()
+                sj.optJSONArray("belts")?.let { barr ->
+                    for (j in 0 until barr.length()) belts += barr.optString(j)
+                }
+                scheduledFights += ScheduledFight(
+                    opponentName = sj.optString("opp"),
+                    opponentRecord = sj.optString("record"),
+                    opponentRank = sj.optInt("rank"),
+                    opponentStyle = try {
+                        Style.valueOf(sj.optString("style"))
+                    } catch (_: Exception) {
+                        Style.BOXER_PUNCHER
+                    },
+                    month = sj.optInt("month"),
+                    year = sj.optInt("year"),
+                    venue = sj.optString("venue"),
+                    beltsAtStake = belts,
+                    hype = sj.optInt("hype"),
+                    pressDone = sj.optBoolean("pressDone"),
+                    tournamentTag = if (sj.isNull("tag")) {
+                        null
+                    } else {
+                        sj.optString("tag")
+                    }
+                )
+            }
+        }
+        // v2 challenges: every field is optional, so saves written
+        // before this build load with no pending challenges.
+        val challenges = mutableListOf<Challenge>()
+        o.optJSONArray("challenges")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val cj = arr.getJSONObject(i)
+                challenges += Challenge(
+                    challengerName = cj.optString("name"),
+                    challengerRecord = cj.optString("record"),
+                    challengerRank = cj.optInt("rank"),
+                    kind = try {
+                        ChallengeKind.valueOf(cj.optString("kind"))
+                    } catch (_: Exception) {
+                        ChallengeKind.RIVALRY
+                    },
+                    beltOrg = if (cj.isNull("belt")) {
+                        null
+                    } else {
+                        cj.optString("belt")
+                    },
+                    issuedMonth = cj.optInt("month"),
+                    issuedYear = cj.optInt("year"),
+                    purseOffer = cj.optLong("purse"),
+                    warned = cj.optBoolean("warned"),
+                    negotiated = cj.optBoolean("negotiated"),
+                    wentPublic = cj.optBoolean("wentPublic")
+                )
+            }
+        }
         // Milestone 6 (v2): every field is optional, so saves written
         // before this build load with the defaults.
         val feedReplies = mutableListOf<String>()
@@ -638,6 +761,24 @@ object SaveManager {
         o.optJSONArray("completedGoalIds")?.let { arr ->
             for (i in 0 until arr.length()) {
                 completedGoalIds += arr.optString(i)
+            }
+        }
+        // v2 accurate money: every field optional, so saves written
+        // before this build load with an empty ledger and zero
+        // counters. A ledger longer than 60 is trimmed to the
+        // newest 60, so a tampered or older file can never bloat
+        // the career.
+        val moneyLedger = mutableListOf<MoneyEntry>()
+        o.optJSONArray("moneyLedger")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val ej = arr.getJSONObject(i)
+                moneyLedger += MoneyEntry(
+                    month = ej.optInt("month"),
+                    year = ej.optInt("year"),
+                    label = ej.optString("label"),
+                    amount = ej.optLong("amount"),
+                    balanceAfter = ej.optLong("balanceAfter")
+                )
             }
         }
         return CareerState(
@@ -680,11 +821,13 @@ object SaveManager {
                     year = tour.optInt("year"),
                     stage = enumOr(tour.optString("stage"), TournamentStage.NOT_ENTERED),
                     groupWins = tour.optInt("groupWins"),
+                    groupBouts = tour.optInt("groupBouts"),
                     note = tour.optString("note")
                 ),
                 cup = CupState(
                     year = cup.optInt("year"),
                     stage = enumOr(cup.optString("stage"), CupStage.NOT_ENTERED),
+                    entered = cup.optBoolean("entered"),
                     note = cup.optString("note")
                 ),
                 nations = NationsState(
@@ -732,13 +875,22 @@ object SaveManager {
             savings = o.optLong("savings"),
             loan = o.optLong("loan"),
             fightHistory = fightHistory,
+            scheduledFights = scheduledFights,
+            challenges = challenges,
             feedReplies = feedReplies,
             socialGoodwill = o.optInt("socialGoodwill"),
             posters = posters,
             careerEarnings = o.optLong("careerEarnings"),
             completedGoalIds = completedGoalIds,
             trainerBond = o.optInt("trainerBond"),
-            firstTitleWithTrainer = o.optBoolean("firstTitleWithTrainer")
+            trainerBondCutUsed = o.optBoolean("trainerBondCutUsed"),
+            firstTitleWithTrainer = o.optBoolean("firstTitleWithTrainer"),
+            moneyLedger = moneyLedger.takeLast(60),
+            trainerUnpaidMonths = o.optInt("trainerUnpaidMonths"),
+            cutmanUnpaidMonths = o.optInt("cutmanUnpaidMonths"),
+            doctorUnpaidMonths = o.optInt("doctorUnpaidMonths"),
+            monthsWithoutPurse = o.optInt("monthsWithoutPurse"),
+            lastDefenceKey = o.optInt("lastDefenceKey", -1)
         )
     }
 
@@ -751,6 +903,16 @@ object SaveManager {
         root.put("fighters", JSONArray(w.fighters.map { f ->
             JSONObject().apply {
                 put("name", f.name)
+                put("nickname", f.nickname)
+                put("country", f.country)
+                put("countryCode", f.countryCode)
+                put("birthYear", f.birthYear)
+                put("peakStart", f.peakStart)
+                put("peakEnd", f.peakEnd)
+                put("style", f.style.name)
+                put("stance", f.stance.name)
+                put("recordKnown", f.recordKnown)
+                put("orgs", JSONArray(f.orgs))
                 put("rating", f.rating)
                 put("wins", f.wins)
                 put("losses", f.losses)
@@ -758,6 +920,7 @@ object SaveManager {
                 put("kos", f.kos)
                 put("retired", f.retired)
                 put("hallOfFame", f.hallOfFame)
+                put("consecutiveLosses", f.consecutiveLosses)
             }
         }))
         root.put("belts", JSONArray(w.belts.map { b ->
@@ -775,6 +938,21 @@ object SaveManager {
                 put("kind", n.kind.name)
             }
         }))
+        root.put("fightLog", JSONArray(w.fightLog.take(200).map { r ->
+            JSONObject().apply {
+                put("fighterName", r.fighterName)
+                put("opponentName", r.opponentName)
+                put("result", r.result)
+                put("method", r.method)
+                put("month", r.month)
+                put("year", r.year)
+                put("round", r.round)
+                put("isUpset", r.isUpset)
+                put("isTitleFight", r.isTitleFight)
+                put("winnerRank", r.winnerRank)
+                put("loserRank", r.loserRank)
+            }
+        }))
         return root
     }
 
@@ -785,16 +963,48 @@ object SaveManager {
             for (i in 0 until fArr.length()) {
                 val fj = fArr.getJSONObject(i)
                 val name = fj.optString("name")
-                val current = base[name] ?: continue
-                base[name] = current.copy(
-                    rating = fj.optInt("rating"),
-                    wins = fj.optInt("wins"),
-                    losses = fj.optInt("losses"),
-                    draws = fj.optInt("draws"),
-                    kos = fj.optInt("kos"),
-                    retired = fj.optBoolean("retired"),
-                    hallOfFame = fj.optBoolean("hallOfFame")
-                )
+                val current = base[name]
+                if (current != null) {
+                    base[name] = current.copy(
+                        rating = fj.optInt("rating"),
+                        wins = fj.optInt("wins"),
+                        losses = fj.optInt("losses"),
+                        draws = fj.optInt("draws"),
+                        kos = fj.optInt("kos"),
+                        retired = fj.optBoolean("retired"),
+                        hallOfFame = fj.optBoolean("hallOfFame"),
+                        consecutiveLosses = fj.optInt("consecutiveLosses")
+                    )
+                } else if (fj.has("birthYear")) {
+                    // A debut prospect: not in buildRoster, so rebuild
+                    // him from the saved fields instead of dropping him.
+                    val orgs = mutableListOf<String>()
+                    val oArr = fj.optJSONArray("orgs")
+                    if (oArr != null) {
+                        for (j in 0 until oArr.length()) orgs += oArr.optString(j)
+                    }
+                    base[name] = RosterFighter(
+                        name = name,
+                        nickname = fj.optString("nickname"),
+                        country = fj.optString("country"),
+                        countryCode = fj.optString("countryCode"),
+                        birthYear = fj.optInt("birthYear"),
+                        style = enumOr(fj.optString("style"), Style.BOXER_PUNCHER),
+                        stance = enumOr(fj.optString("stance"), Stance.ORTHODOX),
+                        peakStart = fj.optInt("peakStart"),
+                        peakEnd = fj.optInt("peakEnd"),
+                        wins = fj.optInt("wins"),
+                        losses = fj.optInt("losses"),
+                        draws = fj.optInt("draws"),
+                        kos = fj.optInt("kos"),
+                        recordKnown = fj.optBoolean("recordKnown"),
+                        rating = fj.optInt("rating", 60),
+                        orgs = orgs,
+                        retired = fj.optBoolean("retired"),
+                        hallOfFame = fj.optBoolean("hallOfFame"),
+                        consecutiveLosses = fj.optInt("consecutiveLosses")
+                    )
+                }
             }
         }
         val belts = mutableListOf<BeltHolder>()
@@ -822,12 +1032,33 @@ object SaveManager {
                 )
             }
         }
+        val fightLog = mutableListOf<WorldFightResult>()
+        val lArr = o.optJSONArray("fightLog")
+        if (lArr != null) {
+            for (i in 0 until lArr.length()) {
+                val rj = lArr.getJSONObject(i)
+                fightLog += WorldFightResult(
+                    fighterName = rj.optString("fighterName"),
+                    opponentName = rj.optString("opponentName"),
+                    result = rj.optString("result"),
+                    method = rj.optString("method"),
+                    month = rj.optInt("month"),
+                    year = rj.optInt("year"),
+                    round = rj.optInt("round", 12),
+                    isUpset = rj.optBoolean("isUpset"),
+                    isTitleFight = rj.optBoolean("isTitleFight"),
+                    winnerRank = rj.optInt("winnerRank"),
+                    loserRank = rj.optInt("loserRank")
+                )
+            }
+        }
         return WorldState(
             fighters = base.values.sortedByDescending { it.rating },
             month = o.optInt("month"),
             year = o.optInt("year"),
             belts = belts,
-            news = news
+            news = news,
+            fightLog = fightLog
         )
     }
 }

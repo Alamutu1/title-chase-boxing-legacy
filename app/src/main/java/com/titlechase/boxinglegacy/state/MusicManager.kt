@@ -2,7 +2,6 @@ package com.titlechase.boxinglegacy.state
 
 import android.content.Context
 import android.media.MediaPlayer
-import com.titlechase.boxinglegacy.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,7 +50,16 @@ object MusicManager {
             return
         }
         try {
-            val media = MediaPlayer.create(app, R.raw.title_chase_theme) ?: return
+            // Resolved by NAME, not by R.raw: the theme file is a
+            // binary the connector cannot push, so it may not be in
+            // the repo yet. If it is missing, id is 0 and the game
+            // simply stays silent — the build still compiles, and
+            // the music starts working the moment the file lands.
+            val resId = app.resources.getIdentifier(
+                "title_chase_theme", "raw", app.packageName
+            )
+            if (resId == 0) return
+            val media = MediaPlayer.create(app, resId) ?: return
             media.isLooping = true
             media.setVolume(volumeFor(app), volumeFor(app))
             media.start()
