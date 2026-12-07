@@ -1,5 +1,6 @@
 package com.titlechase.boxinglegacy.ui.theme
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,7 +42,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.titlechase.boxinglegacy.R
+
+/**
+ * Oswald, resolved by NAME at launch, not by R.font: the font files
+ * are binaries the connector cannot push, so they may not be in the
+ * repo yet. Until they land, OswaldFamily stays the system sans and
+ * the build still compiles; the moment they are uploaded, the next
+ * launch picks the real Oswald up. MainActivity calls
+ * initOswaldFamily() in onCreate, before any composition.
+ */
+var OswaldFamily: FontFamily = FontFamily.Default
+    private set
+
+fun initOswaldFamily(context: Context) {
+    try {
+        val res = context.resources
+        val pkg = context.packageName
+        val boldId = res.getIdentifier("oswald_bold", "font", pkg)
+        if (boldId == 0) return
+        val semiId = res.getIdentifier("oswald_semibold", "font", pkg)
+        OswaldFamily = if (semiId != 0) {
+            FontFamily(
+                Font(semiId, FontWeight.SemiBold),
+                Font(boldId, FontWeight.Bold)
+            )
+        } else {
+            FontFamily(Font(boldId, FontWeight.Bold))
+        }
+    } catch (_: Exception) {
+    }
+}
 
 val NavyBackground = Color(0xFF0A1B33)
 val NavySurface = Color(0xFF12294D)
@@ -70,14 +100,10 @@ private val TitleChaseColors = darkColorScheme(
  * sports-poster face (Google Fonts, open OFL licence) — our own free
  * font, not theirs. Only two weights are bundled, both subset to
  * Latin + punctuation, so the pair costs ~46 KB in the APK.
+ * (Built per composition from the current OswaldFamily, so a font
+ * resolved at launch is picked up; see initOswaldFamily above.)
  */
-val OswaldFamily = FontFamily(
-    Font(R.font.oswald_semibold, FontWeight.SemiBold),
-    Font(R.font.oswald_bold, FontWeight.Bold)
-)
-
-/** Headings, titles and labels in Oswald; body text stays system sans. */
-private val TitleChaseTypography = run {
+private fun titleChaseTypography(): Typography = run {
     val base = Typography()
     fun TextStyle.oswald(weight: FontWeight) =
         copy(fontFamily = OswaldFamily, fontWeight = weight)
@@ -118,7 +144,7 @@ fun titleTextStyle(size: TextUnit): TextStyle = TextStyle(
 fun TitleChaseTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = TitleChaseColors,
-        typography = TitleChaseTypography,
+        typography = titleChaseTypography(),
         content = content
     )
 }
@@ -323,7 +349,7 @@ enum class SectionId(
     ),
     RANKINGS(
         Color(0xFF4FC3F7), Color.Black, Color(0xFF0B1622), "#1",
-        "500 fighters. One champion.", HeaderStyle.STRIP
+        "300 fighters. One champion.", HeaderStyle.STRIP
     ),
     FINANCE(
         Color(0xFF2ECC71), Color.Black, Color(0xFF0B1F16), "$",
