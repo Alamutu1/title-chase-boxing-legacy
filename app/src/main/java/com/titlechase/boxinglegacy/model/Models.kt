@@ -221,7 +221,9 @@ data class Fighter(
 
 data class Rivalry(
     val opponentName: String,
-    val badBlood: Int
+    val badBlood: Int,
+    /** Fights fought against this rival: rematch and trilogy tracking. */
+    val fights: Int = 0
 )
 
 data class CareerState(
@@ -236,7 +238,18 @@ data class CareerState(
     val year: Int,
     val trainerName: String,
     val managerName: String,
-    val rivalries: List<Rivalry> = emptyList()
+    val rivalries: List<Rivalry> = emptyList(),
+    /** Milestone 4: staff, money and health. */
+    val trainer: Trainer? = null,
+    val cutmanLevel: StaffLevel = StaffLevel.NONE,
+    val doctorLevel: StaffLevel = StaffLevel.NONE,
+    val sponsors: List<Sponsor> = emptyList(),
+    val gymLevel: GymLevel = GymLevel.NONE,
+    val injury: Injury? = null,
+    val winStreak: Int = 0,
+    val consecutiveLosses: Int = 0,
+    val campDoneThisMonth: Boolean = false,
+    val retired: Boolean = false
 )
 
 fun newCareer(fighter: Fighter, difficulty: Difficulty): CareerState =
@@ -251,5 +264,6 @@ fun newCareer(fighter: Fighter, difficulty: Difficulty): CareerState =
         month = 1,
         year = 1960,
         trainerName = "Angelo Dundee",
-        managerName = "Chris Dundee"
+        managerName = "Chris Dundee",
+        trainer = TRAINER_POOL.firstOrNull { it.name == "Angelo Dundee" }
     )

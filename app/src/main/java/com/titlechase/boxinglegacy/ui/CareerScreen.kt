@@ -63,7 +63,11 @@ private fun InfoRow(label: String, value: String) {
  * bio, and the current rivalries.
  */
 @Composable
-fun CareerScreen(career: CareerState, onBack: () -> Unit) {
+fun CareerScreen(
+    career: CareerState,
+    onRetire: () -> Unit = {},
+    onBack: () -> Unit
+) {
     var selectedTab by remember { mutableStateOf(CareerTab.FIGHTS) }
     val fighter = career.fighter
 
@@ -111,7 +115,7 @@ fun CareerScreen(career: CareerState, onBack: () -> Unit) {
                 val tiles = listOf(
                     "Record" to fighter.record.display(),
                     "Knockouts" to fighter.record.kos.toString(),
-                    "Win Streak" to "0",
+                    "Win Streak" to career.winStreak.toString(),
                     "Titles Won" to "0",
                     "Ranking" to "#${career.rank}"
                 )
@@ -180,14 +184,17 @@ fun CareerScreen(career: CareerState, onBack: () -> Unit) {
             CareerTab.RIVALS -> {
                 if (career.rivalries.isEmpty()) {
                     Text(
-                        text = "No rivalries yet — rivalries begin in Milestone 4.",
+                        text = "No rivalries yet — win fights, talk trash, " +
+                            "and someone will hate you soon enough.",
                         color = TextSecondary,
                         fontSize = 14.sp
                     )
                 } else {
                     for (rivalry in career.rivalries) {
                         Text(
-                            text = "${rivalry.opponentName} — Bad Blood ${rivalry.badBlood}",
+                            text = "${rivalry.opponentName} — Bad Blood " +
+                                "${rivalry.badBlood} · " +
+                                "${rivalry.fights} fight(s)",
                             color = TextPrimary,
                             fontSize = 14.sp
                         )
@@ -198,6 +205,23 @@ fun CareerScreen(career: CareerState, onBack: () -> Unit) {
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+
+        if (!career.retired) {
+            GoldButton(
+                text = "RETIRE",
+                onClick = onRetire,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        } else {
+            Text(
+                text = "Retired. Your story continues in Milestone 5 — " +
+                    "as a trainer or a promoter.",
+                color = TextSecondary,
+                fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         GoldButton(
             text = "Back",

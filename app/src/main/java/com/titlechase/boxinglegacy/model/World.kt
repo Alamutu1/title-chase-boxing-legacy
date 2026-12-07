@@ -63,5 +63,9 @@ data class MonthSummary(
     val conditionChange: Int,
     val ageChanged: Boolean,
     val headlines: List<String>,
-    val rankChange: Int
+    val rankChange: Int,
+    /** Milestone 4: an impromptu interview caught the fighter this month. */
+    val interview: ImpromptuScenario? = null,
+    /** Monthly finance and staff notes, e.g. trainer left, sponsor paid. */
+    val notes: List<String> = emptyList()
 )

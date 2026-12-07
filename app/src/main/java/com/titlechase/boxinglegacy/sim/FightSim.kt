@@ -11,6 +11,8 @@ import com.titlechase.boxinglegacy.model.FightStrategy
 import com.titlechase.boxinglegacy.model.Fighter
 import com.titlechase.boxinglegacy.model.Opponent
 import com.titlechase.boxinglegacy.model.RoundResult
+import com.titlechase.boxinglegacy.model.StaffLevel
+import com.titlechase.boxinglegacy.model.Style
 import com.titlechase.boxinglegacy.model.Trait
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -81,6 +83,40 @@ private fun homeBias(difficulty: Difficulty): Double = when (difficulty) {
 
 private fun hasTrait(fighter: Fighter, trait: Trait): Boolean = fighter.traits.contains(trait)
 
+/**
+ * Style effects: what a style does in the ring, beyond its numbers.
+ * Small and clear, per the design: sluggers hit harder and wilder,
+ * out-boxers pick shots from range and are hard to hit, counter-punchers
+ * punish mistakes, boxer-punchers are balanced with no bonus or penalty.
+ */
+private fun styleHitBonus(style: Style): Double = when (style) {
+    Style.SLUGGER -> -0.02
+    Style.OUT_BOXER -> 0.04
+    Style.COUNTER_PUNCHER -> 0.0
+    Style.BOXER_PUNCHER -> 0.0
+}
+
+private fun styleDamageMult(style: Style): Double = when (style) {
+    Style.SLUGGER -> 1.15
+    Style.OUT_BOXER -> 0.90
+    Style.COUNTER_PUNCHER -> 1.0
+    Style.BOXER_PUNCHER -> 1.0
+}
+
+/** How much harder a style is to hit: positive = harder to hit. */
+private fun styleEvasion(style: Style): Double = when (style) {
+    Style.OUT_BOXER -> 0.04
+    Style.SLUGGER -> -0.03
+    Style.COUNTER_PUNCHER -> 0.0
+    Style.BOXER_PUNCHER -> 0.0
+}
+
+/** Extra counter chance when the other man misses. */
+private fun styleCounterBonus(style: Style): Double = when (style) {
+    Style.COUNTER_PUNCHER -> 0.08
+    else -> 0.0
+}
+
 private val PLAYER_LAND_LINES = listOf(
     "You land a sharp jab",
     "You snap {opp}'s head back with a right hand",
@@ -140,16 +176,66 @@ private val COUNTER_LINES = listOf(
     "{opp} walks onto a counter from you!"
 )
 
+private val OPP_COUNTER_LINES = listOf(
+    "{opp} makes you pay — a counter right hand catches you!",
+    "You walk onto a counter from {opp}!"
+)
+
+/** Style shows in the commentary: how each style fights, in words. */
+private val PLAYER_STYLE_LINES = mapOf(
+    Style.SLUGGER to listOf(
+        "You walk {opp} down, cutting off the ring!",
+        "You stalk {opp} — the slugger wants the big shot!"
+    ),
+    Style.OUT_BOXER to listOf(
+        "You stay long behind the jab, keeping {opp} at range.",
+        "You glide around {opp}, scoring from distance."
+    ),
+    Style.COUNTER_PUNCHER to listOf(
+        "You wait, patient, letting {opp} lead — and you will make him pay.",
+        "You stand off, reading {opp}, waiting for the mistake."
+    ),
+    Style.BOXER_PUNCHER to listOf(
+        "You mix it up beautifully — boxer and puncher in one.",
+        "You switch gears with ease, boxing then brawling."
+    )
+)
+
+private val OPP_STYLE_LINES = mapOf(
+    Style.SLUGGER to listOf(
+        "{opp} comes forward like a freight train!",
+        "{opp} is walking you down, hunting the big shot!"
+    ),
+    Style.OUT_BOXER to listOf(
+        "{opp} is boxing beautifully from distance, staying out of range.",
+        "{opp} keeps it long behind the jab — hard to reach."
+    ),
+    Style.COUNTER_PUNCHER to listOf(
+        "{opp} is waiting for your mistake, patient as a cat.",
+        "{opp} sits back and reads you — do not get careless."
+    ),
+    Style.BOXER_PUNCHER to listOf(
+        "{opp} can do it all — box, brawl, and everything between.",
+        "{opp} switches it up, keeping you guessing."
+    )
+)
+
 /**
  * Simulates one round. Returns the updated session and the round result.
  * The session is unchanged when the fight already has an outcome.
+ *
+ * Corner team (Milestone 4): a cut can open when the opponent lands a big
+ * punch. While cut, the player takes more damage, and a bad cut with low
+ * health can see the ringside doctor stop the fight — unless an Elite
+ * cutman has the bleeding under control.
  */
 fun simulateRound(
     session: FightSession,
     player: Fighter,
     strategy: FightStrategy,
     difficulty: Difficulty,
-    random: Random
+    random: Random,
+    cutmanLevel: StaffLevel = StaffLevel.NONE
 ): Pair<FightSession, RoundResult> {
     val round = session.currentRound + 1
     val lines = mutableListOf<CommentaryLine>()
@@ -160,6 +246,23 @@ fun simulateRound(
         big = false
     )
 
+    // Style shows in the commentary: once a round, one style line.
+    if (random.nextDouble() < 0.35) {
+        val text = if (random.nextBoolean()) {
+            PLAYER_STYLE_LINES.getValue(playerStyle).random(random)
+                .replace("{opp}", session.opponent.name)
+        } else {
+            OPP_STYLE_LINES.getValue(oppStyle).random(random)
+                .replace("{opp}", session.opponent.name)
+        }
+        lines += CommentaryLine(
+            time = "2:59",
+            text = text,
+            goodForPlayer = null,
+            big = false
+        )
+    }
+
     var playerHealth = session.playerHealth
     var oppHealth = session.oppHealth
     var playerStamina = session.playerStamina
@@ -168,11 +271,15 @@ fun simulateRound(
     var oppDamage = 0
     var playerKnockdowns = 0
     var oppKnockdowns = 0
+    // Milestone 4: a cut opened earlier in the fight stays open.
+    var cut = session.cut
     var stats = session.stats
     var bestPunch = session.bestPunch
 
     val playerAttrs = player.attributes
     val oppAttrs = session.opponent.attributes
+    val playerStyle = player.style
+    val oppStyle = session.opponent.style
     val slowStart = hasTrait(player, Trait.SLOW_STARTER) && round == 1
     val ironChin = hasTrait(player, Trait.IRON_CHIN)
     val glassJaw = hasTrait(player, Trait.GLASS_JAW)
@@ -194,6 +301,7 @@ fun simulateRound(
             0.45 +
                 (playerAttrs.accuracy + playerAttrs.speed -
                     oppAttrs.defence - oppAttrs.speed) * 0.004 +
+                styleHitBonus(playerStyle) - styleEvasion(oppStyle) +
                 strategy.accuracyMod * 0.01 -
                 if (slowStart) 0.05 else 0.0
             ).coerceIn(0.15, 0.85)
@@ -204,7 +312,8 @@ fun simulateRound(
             val base = if (isBig) random.nextInt(10, 17) else random.nextInt(3, 9)
             val aggression = if (round == 1) session.playerAggression else 0
             val raw = base + strategy.powerMod / 2 + session.rallyBoost + aggression
-            val damage = (raw * difficultyPlayerDamage(difficulty)).roundToInt()
+            val damage = (raw * styleDamageMult(playerStyle) *
+                difficultyPlayerDamage(difficulty)).roundToInt()
                 .coerceAtLeast(1)
             val chinFactor = (1.0 - oppAttrs.chin / 220.0).coerceIn(0.55, 1.0)
             val dealt = (damage * chinFactor).roundToInt().coerceAtLeast(1)
@@ -270,7 +379,10 @@ fun simulateRound(
                 big = false
             )
             // Counter-punching: a missed punch can be punished.
-            if (random.nextDouble() < playerAttrs.counterpunching / 400.0) {
+            // A counter-puncher's bonus applies on top of the attribute.
+            if (random.nextDouble() < playerAttrs.counterpunching / 400.0 +
+                styleCounterBonus(playerStyle)
+            ) {
                 val dealt = random.nextInt(2, 6)
                 oppHealth -= dealt
                 playerDamage += dealt
@@ -294,7 +406,8 @@ fun simulateRound(
         val oppHitChance = (
             0.45 +
                 (oppAttrs.accuracy + oppAttrs.speed -
-                    playerAttrs.defence - playerAttrs.speed) * 0.004 -
+                    playerAttrs.defence - playerAttrs.speed) * 0.004 +
+                styleHitBonus(oppStyle) - styleEvasion(playerStyle) -
                 strategy.defenceMod * 0.01
             ).coerceIn(0.15, 0.85)
         val oppLands = random.nextDouble() < oppHitChance
@@ -303,7 +416,8 @@ fun simulateRound(
             val isBig = random.nextDouble() < 0.14
             val base = if (isBig) random.nextInt(9, 16) else random.nextInt(3, 9)
             val aggression = if (round == 1) session.oppAggression else 0
-            var damage = ((base + aggression) * difficultyOppDamage(difficulty))
+            var damage = ((base + aggression) * styleDamageMult(oppStyle) *
+                difficultyOppDamage(difficulty))
                 .roundToInt().coerceAtLeast(1)
             val chinFactor = (1.0 - playerAttrs.chin / 220.0).coerceIn(0.55, 1.0)
             damage = (damage * chinFactor).roundToInt().coerceAtLeast(1)
@@ -312,6 +426,8 @@ fun simulateRound(
             if (bigHeart && playerHealth < 30) {
                 damage = (damage * 0.8).roundToInt().coerceAtLeast(1)
             }
+            // A cut eye bleeds: every clean shot hurts more while it is open.
+            if (cut) damage = (damage * 1.1).roundToInt().coerceAtLeast(1)
             playerHealth -= damage
             oppDamage += damage
             stats = stats.copy(
@@ -330,6 +446,17 @@ fun simulateRound(
                 goodForPlayer = false,
                 big = isBig
             )
+            // A big punch can open a cut over the eye.
+            if (isBig && !cut && random.nextDouble() < 0.15) {
+                cut = true
+                lines += CommentaryLine(
+                    time = time,
+                    text = "A cut has opened over your eye! The corner " +
+                        "will need to work on that between rounds.",
+                    goodForPlayer = false,
+                    big = true
+                )
+            }
             if (isBig && playerHealth <= 35 && playerHealth > 0) {
                 playerHealth -= 12
                 playerKnockdowns += 1
@@ -361,6 +488,20 @@ fun simulateRound(
                     goodForPlayer = false,
                     big = true
                 )
+            } else if (cut && playerHealth < 30 && playerHealth > 0 &&
+                cutmanLevel != StaffLevel.ELITE && random.nextDouble() < 0.25
+            ) {
+                // The ringside doctor stops it on the cut. An Elite cutman
+                // keeps the bleeding under control, so this never happens.
+                ended = true
+                endReason = "tko"
+                lines += CommentaryLine(
+                    time = time,
+                    text = "The ringside doctor has seen enough of that cut — " +
+                        "the fight is stopped!",
+                    goodForPlayer = false,
+                    big = true
+                )
             }
         } else {
             lines += CommentaryLine(
@@ -370,6 +511,27 @@ fun simulateRound(
                 goodForPlayer = true,
                 big = false
             )
+            // Counter-punching works both ways: a missed punch can be
+            // punished by the opponent too, and a counter-puncher's
+            // bonus applies on top of the attribute.
+            if (random.nextDouble() < oppAttrs.counterpunching / 400.0 +
+                styleCounterBonus(oppStyle)
+            ) {
+                val dealt = random.nextInt(2, 6)
+                playerHealth -= dealt
+                oppDamage += dealt
+                stats = stats.copy(
+                    oppLanded = stats.oppLanded + 1,
+                    oppCounters = stats.oppCounters + 1
+                )
+                lines += CommentaryLine(
+                    time = time,
+                    text = OPP_COUNTER_LINES.random(random)
+                        .replace("{opp}", session.opponent.name),
+                    goodForPlayer = false,
+                    big = false
+                )
+            }
         }
 
         // Flavour between the blows.
@@ -445,7 +607,8 @@ fun simulateRound(
         judgePlayer = newJudgePlayer,
         judgeOpp = newJudgeOpp,
         stats = stats,
-        bestPunch = bestPunch
+        bestPunch = bestPunch,
+        cut = cut
     )
 
     val result = RoundResult(

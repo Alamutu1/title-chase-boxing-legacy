@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.FightSession
+import com.titlechase.boxinglegacy.model.Style
 import com.titlechase.boxinglegacy.sim.staminaLabel
 import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.GoldButton
@@ -50,6 +51,7 @@ private enum class FightSpeed(val label: String, val delayMs: Long) {
 fun LiveFightScreen(
     session: FightSession,
     playerName: String,
+    playerStyle: Style,
     onRoundFinished: () -> Unit
 ) {
     val lines = session.currentRoundLines
@@ -76,6 +78,25 @@ fun LiveFightScreen(
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold
         )
+        // Styles on show: what each man is in the ring.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "YOU · ${playerStyle.displayName}",
+                color = TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "${session.opponent.name} · " +
+                    session.opponent.style.displayName,
+                color = TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween

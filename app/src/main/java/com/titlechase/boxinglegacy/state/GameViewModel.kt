@@ -1,6 +1,10 @@
 package com.titlechase.boxinglegacy.state
 
 import androidx.lifecycle.ViewModel
+import com.titlechase.boxinglegacy.model.BuzzTier
+import com.titlechase.boxinglegacy.model.CampFocus
+import com.titlechase.boxinglegacy.model.CampLength
+import com.titlechase.boxinglegacy.model.CampResult
 import com.titlechase.boxinglegacy.model.CareerState
 import com.titlechase.boxinglegacy.model.CornerChoice
 import com.titlechase.boxinglegacy.model.Difficulty
@@ -9,14 +13,26 @@ import com.titlechase.boxinglegacy.model.FightOutcome
 import com.titlechase.boxinglegacy.model.FightSession
 import com.titlechase.boxinglegacy.model.FightStrategy
 import com.titlechase.boxinglegacy.model.Fighter
+import com.titlechase.boxinglegacy.model.GymLevel
+import com.titlechase.boxinglegacy.model.IMPROMPTU_SCENARIOS
+import com.titlechase.boxinglegacy.model.ImpromptuChoice
 import com.titlechase.boxinglegacy.model.InterviewChoice
 import com.titlechase.boxinglegacy.model.MonthSummary
 import com.titlechase.boxinglegacy.model.NewsItem
 import com.titlechase.boxinglegacy.model.NewsKind
 import com.titlechase.boxinglegacy.model.Opponent
+import com.titlechase.boxinglegacy.model.PressChoice
 import com.titlechase.boxinglegacy.model.Rivalry
+import com.titlechase.boxinglegacy.model.SPONSOR_POOL
+import com.titlechase.boxinglegacy.model.Sponsor
+import com.titlechase.boxinglegacy.model.StaffLevel
+import com.titlechase.boxinglegacy.model.Style
+import com.titlechase.boxinglegacy.model.TRAINER_POOL
+import com.titlechase.boxinglegacy.model.Trainer
+import com.titlechase.boxinglegacy.model.TrainerTier
 import com.titlechase.boxinglegacy.model.WeighInChoice
 import com.titlechase.boxinglegacy.model.WorldState
+import com.titlechase.boxinglegacy.model.buzzTierFor
 import com.titlechase.boxinglegacy.model.callOutBlockedReason
 import com.titlechase.boxinglegacy.model.newCareer
 import com.titlechase.boxinglegacy.model.purseFor
@@ -26,6 +42,7 @@ import com.titlechase.boxinglegacy.sim.advanceWorld
 import com.titlechase.boxinglegacy.sim.decideFight
 import com.titlechase.boxinglegacy.sim.generateWorld
 import com.titlechase.boxinglegacy.sim.rankAfterFight
+import com.titlechase.boxinglegacy.sim.runCamp
 import com.titlechase.boxinglegacy.sim.simulateRound
 import com.titlechase.boxinglegacy.sim.startSession
 import com.titlechase.boxinglegacy.sim.stoppageOutcome
@@ -63,6 +80,12 @@ class GameViewModel : ViewModel() {
         _preselectedOpponent.value = null
     }
 
+    /**
+     * Advances one month: living expenses, staff wages, sponsor pay, injury
+     * recovery, ageing on the January rollover, and — sometimes — a reporter
+     * catching the fighter for an impromptu interview. Money is the net of
+     * every line, so the summary's moneyChange is exact.
+     */
     fun advanceMonth(): MonthSummary {
         val current = _career.value
             ?: return MonthSummary(
@@ -80,20 +103,86 @@ class GameViewModel : ViewModel() {
         val newYear = if (isJanuaryRollover) current.year + 1 else current.year
         val newCondition = (current.condition + 10).coerceAtMost(100)
         val conditionChange = newCondition - current.condition
-        val newCash = (current.cash - 200L).coerceAtLeast(0L)
+
+        // ---- Money: expenses, wages, sponsor pay ----
+        var moneyChange = -200L
+        val notes = mutableListOf<String>()
+        val trainer = current.trainer
+        if (trainer != null) moneyChange -= trainer.monthlyFee
+        if (current.cutmanLevel != StaffLevel.NONE) {
+            moneyChange -= current.cutmanLevel.monthlyFee
+        }
+        if (current.doctorLevel != StaffLevel.NONE) {
+            moneyChange -= current.doctorLevel.monthlyFee
+        }
+        // Sponsors pay monthly, scaled by fan buzz.
+        val buzz = buzzTierFor(current.followers, current.winStreak)
+        var sponsorPay = 0L
+        for (sponsor in current.sponsors) {
+            sponsorPay += (sponsor.monthlyPay * buzz.sponsorMult).toLong()
+        }
+        moneyChange += sponsorPay
+        if (sponsorPay > 0) {
+            notes += "Sponsors paid $$sponsorPay this month (${buzz.displayName})."
+        }
+        val newCash = (current.cash + moneyChange).coerceAtLeast(0L)
+
+        // ---- Injury: the doctor speeds recovery ----
+        var injury = current.injury
+        if (injury != null) {
+            val recovery = when (current.doctorLevel) {
+                StaffLevel.ELITE -> 2
+                StaffLevel.PRO -> 1
+                else -> 1
+            }
+            val left = injury.monthsLeft - recovery
+            injury = if (left <= 0) {
+                notes += "Your ${injury.type.displayName.lowercase()} has healed."
+                null
+            } else {
+                notes += "Recovering: ${injury.type.displayName.lowercase()} " +
+                    "($left month${if (left == 1) "" else "s"} left)."
+                injury.copy(monthsLeft = left)
+            }
+        }
+
+        // ---- Trainer: leaves if the player keeps losing or cannot pay ----
+        var newTrainer = trainer
+        if (trainer != null) {
+            val broke = newCash < trainer.monthlyFee
+            if (current.consecutiveLosses >= 3) {
+                notes += "${trainer.name} has left: three straight losses " +
+                    "were too much. You are without a trainer."
+                newTrainer = null
+            } else if (broke) {
+                notes += "${trainer.name} has left: you could not pay his fee."
+                newTrainer = null
+            } else if (current.consecutiveLosses == 2) {
+                notes += "${trainer.name} warns you: one more loss and " +
+                    "he walks. He did not sign up for this."
+            }
+        }
+
+        // ---- Ageing: on the January rollover ----
+        val newAge = if (isJanuaryRollover) {
+            current.fighter.age + 1
+        } else {
+            current.fighter.age
+        }
+        val agedFighter = applyAgeing(current.fighter, newAge)
 
         val updated = current.copy(
-            fighter = if (isJanuaryRollover) {
-                current.fighter.copy(age = current.fighter.age + 1)
-            } else {
-                current.fighter
-            },
+            fighter = agedFighter,
             month = newMonth,
             year = newYear,
             condition = newCondition,
             cash = newCash,
             netWorth = newCash,
-            followers = current.followers + Random.nextInt(0, 4)
+            followers = current.followers + Random.nextInt(0, 4),
+            injury = injury,
+            trainer = newTrainer,
+            trainerName = newTrainer?.name ?: "None",
+            campDoneThisMonth = false
         )
 
         val newWorld = advanceWorld(_world.value)
@@ -101,14 +190,46 @@ class GameViewModel : ViewModel() {
         _career.value = updated
         _world.value = newWorld
 
+        // ---- Impromptu interview: about a third of months ----
+        val interview = if (random.nextDouble() < 0.35) {
+            IMPROMPTU_SCENARIOS.random(random)
+        } else {
+            null
+        }
+
         return MonthSummary(
             month = newMonth,
             year = newYear,
-            moneyChange = -200L,
+            moneyChange = moneyChange,
             conditionChange = conditionChange,
             ageChanged = isJanuaryRollover,
             headlines = newWorld.news.take(3).map { it.headline },
-            rankChange = 0
+            rankChange = 0,
+            interview = interview,
+            notes = notes
+        )
+    }
+
+    /**
+     * Ageing: fighters past 32 lose a little speed and stamina each year,
+     * faster past 36. Easy ages slower, Hard ages faster.
+     */
+    private fun applyAgeing(fighter: Fighter, newAge: Int): Fighter {
+        val career = _career.value ?: return fighter.copy(age = newAge)
+        if (newAge <= 32) return fighter.copy(age = newAge)
+        val decline = if (newAge >= 36) 2 else 1
+        val mult = when (career.difficulty) {
+            Difficulty.EASY -> 0.5
+            Difficulty.NORMAL -> 1.0
+            Difficulty.HARD -> 1.5
+        }
+        val loss = (decline * mult).toInt().coerceAtLeast(1)
+        return fighter.copy(
+            age = newAge,
+            attributes = fighter.attributes.copy(
+                speed = (fighter.attributes.speed - loss).coerceAtLeast(1),
+                stamina = (fighter.attributes.stamina - loss).coerceAtLeast(1)
+            )
         )
     }
 
@@ -191,7 +312,8 @@ class GameViewModel : ViewModel() {
         val career = _career.value ?: return
         if (session.outcome != null) return
         val (updated, result) = simulateRound(
-            session, career.fighter, strategy, career.difficulty, random
+            session, career.fighter, strategy, career.difficulty, random,
+            cutmanLevel = career.cutmanLevel
         )
         var final = updated
         if (result.ended) {
@@ -206,12 +328,29 @@ class GameViewModel : ViewModel() {
         _fightSession.value = final
     }
 
+    /**
+     * Corner decisions between rounds. Work the Cut is stronger with a
+     * better cutman: a Pro or Elite cutman can clear a cut entirely, and
+     * the doctor's advice shows in the corner text (see CornerScreen).
+     */
     fun applyCorner(choice: CornerChoice) {
         val session = _fightSession.value ?: return
+        val career = _career.value ?: return
         _fightSession.value = when (choice) {
-            CornerChoice.WORK_CUT -> session.copy(
-                playerHealth = (session.playerHealth + 8).coerceAtMost(100)
-            )
+            CornerChoice.WORK_CUT -> {
+                val cleared = session.cut &&
+                    career.cutmanLevel != StaffLevel.NONE &&
+                    career.cutmanLevel != StaffLevel.AMATEUR
+                val heal = when (career.cutmanLevel) {
+                    StaffLevel.ELITE -> 12
+                    StaffLevel.PRO -> 10
+                    else -> 8
+                }
+                session.copy(
+                    playerHealth = (session.playerHealth + heal).coerceAtMost(100),
+                    cut = if (cleared) false else session.cut
+                )
+            }
             CornerChoice.ICE_SWELLING -> session.copy(
                 playerStamina = (session.playerStamina + 12).coerceAtMost(100)
             )
@@ -234,7 +373,9 @@ class GameViewModel : ViewModel() {
         val newRank = rankAfterFight(
             career.rank, opponent.rank, outcome.playerWon, outcome.draw
         )
-        val teamCut = outcome.playerPurse * 15L / 100L
+        val trainerCut = career.trainer
+            ?.let { outcome.playerPurse * it.purseCutPct / 100L } ?: 0L
+        val teamCut = outcome.playerPurse * 15L / 100L + trainerCut
         val purseNet = outcome.playerPurse - teamCut
         val oldRecord = career.fighter.record
         val newRecord = when {
@@ -254,8 +395,15 @@ class GameViewModel : ViewModel() {
         }
         val settledBlood = (session.badBlood - 20).coerceAtLeast(0)
         val updatedRivalries = updateRivalry(
-            career.rivalries, opponent.name, settledBlood
+            career.rivalries, opponent.name, settledBlood,
+            fightsDelta = 1
         )
+        val newWinStreak = if (outcome.playerWon) career.winStreak + 1 else 0
+        val newLosses = if (outcome.playerWon || outcome.draw) {
+            0
+        } else {
+            career.consecutiveLosses + 1
+        }
         val updated = career.copy(
             fighter = career.fighter.copy(record = newRecord),
             cash = career.cash + purseNet,
@@ -264,7 +412,10 @@ class GameViewModel : ViewModel() {
                 .coerceAtLeast(0),
             rank = newRank,
             condition = (career.condition - 15).coerceAtLeast(30),
-            rivalries = updatedRivalries
+            rivalries = updatedRivalries,
+            winStreak = newWinStreak,
+            consecutiveLosses = newLosses,
+            campDoneThisMonth = false
         )
         _career.value = updated
 
@@ -417,18 +568,215 @@ class GameViewModel : ViewModel() {
         fightApplied = false
     }
 
+    // ---------- Milestone 4: camps, staff, money, media ----------
+
+    /**
+     * Runs one training camp. One camp per month; it costs money and
+     * condition, and a sparring partner who mimics the next opponent
+     * sharpens the tools for this fight.
+     */
+    fun runTrainingCamp(
+        focus: CampFocus,
+        length: CampLength,
+        sparringStyle: Style?
+    ): CampResult? {
+        val career = _career.value ?: return null
+        if (career.campDoneThisMonth) return null
+        if (career.cash < length.cost) return null
+        val opponentStyle = _fightSession.value?.opponent?.style
+        val result = runCamp(
+            focus = focus,
+            length = length,
+            sparringStyle = sparringStyle,
+            opponentStyle = opponentStyle,
+            trainer = career.trainer,
+            gymLevel = career.gymLevel,
+            doctorLevel = career.doctorLevel,
+            difficulty = career.difficulty,
+            random = random
+        )
+        val newAttributes = career.fighter.attributes.plus(result.deltas)
+        _career.value = career.copy(
+            fighter = career.fighter.copy(attributes = newAttributes),
+            cash = career.cash - length.cost,
+            netWorth = career.netWorth - length.cost,
+            condition = (career.condition + result.conditionDelta)
+                .coerceIn(0, 100),
+            followers = (career.followers + result.followersDelta)
+                .coerceAtLeast(0),
+            injury = result.injury ?: career.injury,
+            campDoneThisMonth = true
+        )
+        return result
+    }
+
+    /** Trainers the player can hire right now (not the current one). */
+    fun hireableTrainers(): List<Trainer> {
+        val career = _career.value ?: return emptyList()
+        return TRAINER_POOL.filter { it.name != career.trainer?.name }
+    }
+
+    /** Hires a trainer. Legendary trainers only talk to top-100 fighters. */
+    fun hireTrainer(trainer: Trainer): Boolean {
+        val career = _career.value ?: return false
+        if (trainer.tier == TrainerTier.LEGENDARY &&
+            career.rank > 100
+        ) {
+            return false
+        }
+        if (career.cash < trainer.monthlyFee) return false
+        _career.value = career.copy(
+            trainer = trainer,
+            trainerName = trainer.name
+        )
+        return true
+    }
+
+    /** Fires the current trainer. */
+    fun fireTrainer() {
+        val career = _career.value ?: return
+        _career.value = career.copy(trainer = null, trainerName = "None")
+    }
+
+    /** Hires a cutman at a level. The fee is charged monthly. */
+    fun hireCutman(level: StaffLevel) {
+        val career = _career.value ?: return
+        _career.value = career.copy(cutmanLevel = level)
+    }
+
+    /** Hires a doctor at a level. The fee is charged monthly. */
+    fun hireDoctor(level: StaffLevel) {
+        val career = _career.value ?: return
+        _career.value = career.copy(doctorLevel = level)
+    }
+
+    /** Buys a gym level. One-time cost, better training gains forever. */
+    fun buyGym(level: GymLevel): Boolean {
+        val career = _career.value ?: return false
+        if (career.cash < level.cost) return false
+        if (level.ordinal <= career.gymLevel.ordinal) return false
+        _career.value = career.copy(
+            gymLevel = level,
+            cash = career.cash - level.cost,
+            netWorth = career.netWorth - level.cost
+        )
+        return true
+    }
+
+    /**
+     * Applies an impromptu interview answer: fans, Bad Blood, heat, and
+     * sponsor risk. A brash answer can cost a sponsor deal — the choice
+     * says so before the player picks it.
+     */
+    fun applyImpromptu(choice: ImpromptuChoice, opponentName: String?) {
+        val career = _career.value ?: return
+        var rivalries = career.rivalries
+        if (choice.bloodDelta != 0 && opponentName != null) {
+            rivalries = updateRivalry(
+                rivalries,
+                opponentName,
+                (badBloodWith(opponentName) + choice.bloodDelta)
+                    .coerceIn(0, 100)
+            )
+        }
+        var sponsors = career.sponsors
+        if (choice.sponsorRisk && sponsors.isNotEmpty() &&
+            random.nextDouble() < 0.5
+        ) {
+            sponsors = sponsors.dropLast(1)
+        }
+        _career.value = career.copy(
+            followers = (career.followers + choice.followersDelta)
+                .coerceAtLeast(0),
+            rivalries = rivalries,
+            sponsors = sponsors
+        )
+    }
+
+    /**
+     * Applies a press-conference choice before a big fight. Hype grows the
+     * purse: every 10 hype adds 5% to the player's purse.
+     */
+    fun applyPress(choice: PressChoice) {
+        val session = _fightSession.value ?: return
+        val career = _career.value ?: return
+        val newHype = (session.hype + choice.hypeDelta).coerceIn(0, 100)
+        val purseMult = 1.0 + newHype / 10.0 * 0.05
+        val newPurse = (session.playerPurse * purseMult).toLong()
+        _fightSession.value = session.copy(
+            hype = newHype,
+            pressDone = true,
+            playerPurse = newPurse,
+            badBlood = (session.badBlood + choice.bloodDelta).coerceIn(0, 100)
+        )
+        _career.value = career.copy(
+            followers = (career.followers + choice.followersDelta)
+                .coerceAtLeast(0)
+        )
+    }
+
+    /** Whether the current fight is big enough for a press conference. */
+    fun pressConferenceAvailable(): Boolean {
+        val session = _fightSession.value ?: return false
+        if (session.pressDone) return false
+        val career = _career.value ?: return false
+        val opponent = session.opponent
+        return opponent.rank <= 10 || session.badBlood >= 30 ||
+            career.rank <= 10
+    }
+
+    /** Fan buzz from followers and win streak. */
+    fun buzzTier(): BuzzTier {
+        val career = _career.value ?: return BuzzTier.UNKNOWN
+        return buzzTierFor(career.followers, career.winStreak)
+    }
+
+    /** Sponsors the player can sign right now (followers-gated). */
+    fun availableSponsors(): List<Sponsor> {
+        val career = _career.value ?: return emptyList()
+        return SPONSOR_POOL.filter {
+            it.minFollowers <= career.followers &&
+                career.sponsors.none { s -> s.name == it.name }
+        }
+    }
+
+    /** Signs a sponsor deal. */
+    fun signSponsor(sponsor: Sponsor) {
+        val career = _career.value ?: return
+        if (career.sponsors.any { it.name == sponsor.name }) return
+        _career.value = career.copy(sponsors = career.sponsors + sponsor)
+    }
+
+    /** Retires the fighter. The career stays visible on the dashboard. */
+    fun retire() {
+        val career = _career.value ?: return
+        _career.value = career.copy(retired = true)
+    }
+
     /** Rivalries never expire: entries stay forever, heat only moves. */
     private fun updateRivalry(
         rivalries: List<Rivalry>,
         name: String,
-        badBlood: Int
+        badBlood: Int,
+        fightsDelta: Int = 0
     ): List<Rivalry> {
         val existing = rivalries.firstOrNull { it.opponentName == name }
         return if (existing == null) {
-            rivalries + Rivalry(opponentName = name, badBlood = badBlood)
+            rivalries + Rivalry(
+                opponentName = name,
+                badBlood = badBlood,
+                fights = fightsDelta
+            )
         } else {
             rivalries.map {
-                if (it.opponentName == name) it.copy(badBlood = badBlood) else it
+                if (it.opponentName == name) {
+                    it.copy(
+                        badBlood = badBlood,
+                        fights = it.fights + fightsDelta
+                    )
+                } else {
+                    it
+                }
             }
         }
     }

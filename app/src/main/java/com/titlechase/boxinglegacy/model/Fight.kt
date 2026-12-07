@@ -164,19 +164,21 @@ fun RosterFighter.toOpponent(rank: Int, year: Int): Opponent {
     fun attr(base: Int, spread: Int): Int =
         (base + random.nextInt(-spread, spread + 1)).coerceIn(30, 99)
     val base = rating
+    // Wide spread (9, not 6) so fighters with the same rating still have
+    // clearly different profiles, and style shapes the profile further.
     val attrs = Attributes(
-        power = attr(base, 6) + stylePower(style),
-        killerInstinct = attr(base, 6),
-        speed = attr(base, 6) + styleSpeed(style),
-        accuracy = attr(base, 6),
-        counterpunching = attr(base, 6) + styleCounter(style),
-        stamina = attr(base, 6),
-        defence = attr(base, 6) + styleDefence(style),
-        chin = attr(base, 6),
-        durability = attr(base, 6),
-        recovery = attr(base, 6),
-        heart = attr(base, 6),
-        clinch = attr(base, 6)
+        power = attr(base, 9) + stylePower(style),
+        killerInstinct = attr(base, 9) + styleKillerInstinct(style),
+        speed = attr(base, 9) + styleSpeed(style),
+        accuracy = attr(base, 9) + styleAccuracy(style),
+        counterpunching = attr(base, 9) + styleCounter(style),
+        stamina = attr(base, 9),
+        defence = attr(base, 9) + styleDefence(style),
+        chin = attr(base, 9),
+        durability = attr(base, 9),
+        recovery = attr(base, 9),
+        heart = attr(base, 9),
+        clinch = attr(base, 9)
     )
     return Opponent(
         name = name,
@@ -200,25 +202,36 @@ fun RosterFighter.toOpponent(rank: Int, year: Int): Opponent {
 }
 
 private fun stylePower(style: Style): Int = when (style) {
+    Style.SLUGGER -> 8
+    Style.OUT_BOXER -> -6
+    else -> 0
+}
+
+private fun styleKillerInstinct(style: Style): Int = when (style) {
     Style.SLUGGER -> 6
-    Style.OUT_BOXER -> -4
     else -> 0
 }
 
 private fun styleSpeed(style: Style): Int = when (style) {
+    Style.OUT_BOXER -> 6
+    Style.SLUGGER -> -5
+    else -> 0
+}
+
+private fun styleAccuracy(style: Style): Int = when (style) {
     Style.OUT_BOXER -> 5
-    Style.SLUGGER -> -4
+    Style.SLUGGER -> -3
     else -> 0
 }
 
 private fun styleCounter(style: Style): Int = when (style) {
-    Style.COUNTER_PUNCHER -> 5
+    Style.COUNTER_PUNCHER -> 8
     else -> 0
 }
 
 private fun styleDefence(style: Style): Int = when (style) {
-    Style.COUNTER_PUNCHER -> 4
-    Style.SLUGGER -> -3
+    Style.COUNTER_PUNCHER -> 5
+    Style.SLUGGER -> -4
     else -> 0
 }
 
@@ -358,5 +371,10 @@ data class FightSession(
     val judgeOpp: List<Int>,
     val stats: CompuboxStats,
     val outcome: FightOutcome?,
-    val bestPunch: String
+    val bestPunch: String,
+    /** Milestone 4: cut over the eye (corner team matters). */
+    val cut: Boolean = false,
+    /** Milestone 4: press-conference hype (0-100) and whether it ran. */
+    val hype: Int = 0,
+    val pressDone: Boolean = false
 )

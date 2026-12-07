@@ -38,6 +38,7 @@ import com.titlechase.boxinglegacy.model.Difficulty
 import com.titlechase.boxinglegacy.model.FightSession
 import com.titlechase.boxinglegacy.model.FightStrategy
 import com.titlechase.boxinglegacy.model.Opponent
+import com.titlechase.boxinglegacy.model.StaffLevel
 import com.titlechase.boxinglegacy.model.WeighInChoice
 import com.titlechase.boxinglegacy.model.experienceLabel
 import com.titlechase.boxinglegacy.model.managerBadge
@@ -459,6 +460,55 @@ fun coachAdvice(opponent: Opponent): String {
     }
 }
 
+/** Trainer's corner line, shaped by the trainer's personality. */
+fun trainerCornerLine(personality: String, session: FightSession): String {
+    val losing = session.playerHealth < session.oppHealth
+    return when (personality) {
+        "Motivator" -> if (losing) {
+            "You are still in this! Breathe, reset, and take it back " +
+                "one round at a time!"
+        } else {
+            "Beautiful work! Keep the pressure on — he is breaking!"
+        }
+        "Technician" -> if (losing) {
+            "Stop reaching. Shorten the punches, step to your left, " +
+                "and make him miss first."
+        } else {
+            "The jab is landing. Double it up and the right hand " +
+                "will follow."
+        }
+        "Taskmaster" -> if (losing) {
+            "That was not good enough. You know what to do — now go " +
+                "and do it."
+        } else {
+            "Do not get comfortable. Champions finish fights."
+        }
+        else -> if (losing) {
+            "Calm. Breathe. The fight is still there to be won."
+        } else {
+            "Stay calm, stay sharp. The fight is yours to lose."
+        }
+    }
+}
+
+/** The doctor's advice on a cut between rounds. */
+fun doctorAdvice(doctorLevel: StaffLevel, playerHealth: Int): String {
+    val level = when (doctorLevel) {
+        StaffLevel.ELITE -> "Your doctor has the cut under control. " +
+            "Keep boxing — one more bad round and I stop it."
+        StaffLevel.PRO -> "The cut is bleeding but manageable. " +
+            "Protect that eye."
+        StaffLevel.AMATEUR -> "That cut looks bad. Be careful in there."
+        StaffLevel.NONE -> "There is no doctor in your corner. " +
+            "That cut could end this fight."
+    }
+    return if (playerHealth < 30) {
+        "$level Your health is low — the doctor is watching closely."
+    } else {
+        level
+    }
+}
+
 /** Round strategy: coach advice, health/stamina, camps, the 10 strategies. */
 @Composable
 fun StrategyScreen(
@@ -626,6 +676,7 @@ fun StrategyScreen(
 @Composable
 fun CornerScreen(
     session: FightSession,
+    career: CareerState,
     onCorner: (CornerChoice) -> Unit
 ) {
     val round = session.currentRound
@@ -648,6 +699,27 @@ fun CornerScreen(
             color = TextPrimary,
             fontSize = 14.sp
         )
+        // Milestone 4: the trainer's personality shows in the corner.
+        val trainer = career.trainer
+        if (trainer != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "${trainer.name} (${trainer.personality.displayName}): " +
+                    trainerCornerLine(trainer.personality.displayName, session),
+                color = TextSecondary,
+                fontSize = 14.sp
+            )
+        }
+        // Milestone 4: the doctor advises on the cut between rounds.
+        if (session.cut) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = doctorAdvice(career.doctorLevel, session.playerHealth),
+                color = TextSecondary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
         Spacer(modifier = Modifier.height(16.dp))
         HealthBar(label = "Your Health", value = session.playerHealth)
         Spacer(modifier = Modifier.height(8.dp))

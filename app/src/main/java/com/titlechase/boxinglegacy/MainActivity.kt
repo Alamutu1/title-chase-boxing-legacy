@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.titlechase.boxinglegacy.model.ImpromptuScenario
 import com.titlechase.boxinglegacy.model.InterviewChoice
 import com.titlechase.boxinglegacy.model.callOutBlockedReason
 import com.titlechase.boxinglegacy.state.GameViewModel
@@ -23,14 +24,19 @@ import com.titlechase.boxinglegacy.ui.CornerScreen
 import com.titlechase.boxinglegacy.ui.CreationScreen
 import com.titlechase.boxinglegacy.ui.DashboardScreen
 import com.titlechase.boxinglegacy.ui.FightResultScreen
+import com.titlechase.boxinglegacy.ui.FinanceScreen
+import com.titlechase.boxinglegacy.ui.ImpromptuInterviewScreen
 import com.titlechase.boxinglegacy.ui.InterviewScreen
 import com.titlechase.boxinglegacy.ui.LiveFightScreen
 import com.titlechase.boxinglegacy.ui.MenuDestination
 import com.titlechase.boxinglegacy.ui.MonthSummaryScreen
 import com.titlechase.boxinglegacy.ui.PersonalNewsScreen
 import com.titlechase.boxinglegacy.ui.PlaceholderScreen
+import com.titlechase.boxinglegacy.ui.PressConferenceScreen
 import com.titlechase.boxinglegacy.ui.RankingsScreen
+import com.titlechase.boxinglegacy.ui.RivalriesScreen
 import com.titlechase.boxinglegacy.ui.StrategyScreen
+import com.titlechase.boxinglegacy.ui.TrainingCampScreen
 import com.titlechase.boxinglegacy.ui.WeighInScreen
 import com.titlechase.boxinglegacy.ui.theme.TitleChaseTheme
 
@@ -53,6 +59,11 @@ private sealed interface Screen {
     data object Corner : Screen
     data object FightResult : Screen
     data object Interview : Screen
+    data object TrainingCamp : Screen
+    data object Finance : Screen
+    data object Rivalries : Screen
+    data class ImpromptuInterview(val scenario: ImpromptuScenario) : Screen
+    data object PressConference : Screen
     data class MonthSummary(val summary: com.titlechase.boxinglegacy.model.MonthSummary) : Screen
     data class Placeholder(val destination: MenuDestination) : Screen
 }
@@ -107,6 +118,7 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
         screen is Screen.Career -> {
             CareerScreen(
                 career = currentCareer,
+                onRetire = { viewModel.retire() },
                 onBack = { screen = Screen.Dashboard }
             )
         }
@@ -124,10 +136,76 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
             )
         }
         screen is Screen.MonthSummary -> {
+            val summary = (screen as Screen.MonthSummary).summary
             MonthSummaryScreen(
-                summary = (screen as Screen.MonthSummary).summary,
-                onContinue = { screen = Screen.Dashboard }
+                summary = summary,
+                onContinue = {
+                    screen = if (summary.interview != null) {
+                        Screen.ImpromptuInterview(summary.interview)
+                    } else {
+                        Screen.Dashboard
+                    }
+                }
             )
+        }
+        screen is Screen.TrainingCamp -> {
+            TrainingCampScreen(
+                career = currentCareer,
+                opponentStyle = fightSession?.opponent?.style,
+                onRunCamp = { focus, length, sparring ->
+                    viewModel.runTrainingCamp(focus, length, sparring)
+                },
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.Finance -> {
+            FinanceScreen(
+                career = currentCareer,
+                buzz = viewModel.buzzTier(),
+                hireableTrainers = viewModel.hireableTrainers(),
+                availableSponsors = viewModel.availableSponsors(),
+                onHireTrainer = { trainer -> viewModel.hireTrainer(trainer) },
+                onFireTrainer = { viewModel.fireTrainer() },
+                onHireCutman = { level -> viewModel.hireCutman(level) },
+                onHireDoctor = { level -> viewModel.hireDoctor(level) },
+                onBuyGym = { level -> viewModel.buyGym(level) },
+                onSignSponsor = { sponsor -> viewModel.signSponsor(sponsor) },
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.Rivalries -> {
+            RivalriesScreen(
+                career = currentCareer,
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.ImpromptuInterview -> {
+            ImpromptuInterviewScreen(
+                scenario = (screen as Screen.ImpromptuInterview).scenario,
+                onAnswer = { choice ->
+                    viewModel.applyImpromptu(
+                        choice,
+                        fightSession?.opponent?.name
+                    )
+                    screen = Screen.Dashboard
+                }
+            )
+        }
+        screen is Screen.PressConference -> {
+            val session = fightSession
+            if (session == null) {
+                screen = Screen.Dashboard
+            } else {
+                PressConferenceScreen(
+                    opponentName = session.opponent.name,
+                    currentHype = session.hype,
+                    onChoice = { choice ->
+                        viewModel.applyPress(choice)
+                        screen = Screen.WeighIn
+                    },
+                    onSkip = { screen = Screen.WeighIn }
+                )
+            }
         }
         screen is Screen.ArrangeFight -> {
             ArrangeFightScreen(
@@ -138,7 +216,11 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                 badBloodOf = { name -> viewModel.badBloodWith(name) },
                 onAgree = { opponent ->
                     viewModel.scheduleFight(opponent)
-                    screen = Screen.WeighIn
+                    screen = if (viewModel.pressConferenceAvailable()) {
+                        Screen.PressConference
+                    } else {
+                        Screen.WeighIn
+                    }
                 },
                 onBack = { screen = Screen.Dashboard }
             )
@@ -185,6 +267,7 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                 LiveFightScreen(
                     session = session,
                     playerName = currentCareer.fighter.name,
+                    playerStyle = currentCareer.fighter.style,
                     onRoundFinished = {
                         if (session.outcome != null) {
                             viewModel.finishFight()
@@ -203,6 +286,7 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
             } else {
                 CornerScreen(
                     session = session,
+                    career = currentCareer,
                     onCorner = { choice ->
                         viewModel.applyCorner(choice)
                         screen = Screen.Strategy
@@ -273,6 +357,9 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                         MenuDestination.RANKINGS -> Screen.Rankings
                         MenuDestination.ADVANCE_MONTH -> Screen.MonthSummary(viewModel.advanceMonth())
                         MenuDestination.ARRANGE_FIGHT -> Screen.ArrangeFight
+                        MenuDestination.FINANCE -> Screen.Finance
+                        MenuDestination.RIVALRIES -> Screen.Rivalries
+                        MenuDestination.TRAINING_CAMP -> Screen.TrainingCamp
                         else -> Screen.Placeholder(destination)
                     }
                 },

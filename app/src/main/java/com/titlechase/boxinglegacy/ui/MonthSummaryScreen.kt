@@ -61,18 +61,13 @@ fun MonthSummaryScreen(summary: MonthSummary, onContinue: () -> Unit) {
             colors = CardDefaults.cardColors(containerColor = NavySurface)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                val moneyText = if (summary.moneyChange == -200L) {
-                    "Living expenses: -$200"
+                val signed = if (summary.moneyChange >= 0) {
+                    "+${summary.moneyChange}"
                 } else {
-                    val signed = if (summary.moneyChange >= 0) {
-                        "+${summary.moneyChange}"
-                    } else {
-                        summary.moneyChange.toString()
-                    }
-                    "Money: $signed"
+                    summary.moneyChange.toString()
                 }
                 Text(
-                    text = moneyText,
+                    text = "Money: $signed",
                     color = Color.White,
                     fontSize = 16.sp
                 )
@@ -101,6 +96,27 @@ fun MonthSummaryScreen(summary: MonthSummary, onContinue: () -> Unit) {
                         text = "You turned a year older.",
                         color = Color.White,
                         fontSize = 16.sp
+                    )
+                }
+
+                // Milestone 4: monthly finance and staff notes.
+                for (note in summary.notes) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "• $note",
+                        color = Color.White,
+                        fontSize = 15.sp
+                    )
+                }
+
+                if (summary.interview != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "A reporter is waiting for you after this — " +
+                            "someone wants a word.",
+                        color = Gold,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
 
