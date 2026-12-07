@@ -66,7 +66,12 @@ fun ScoutingScreen(
         .sortedBy { it.second }.take(2)
     val callingCard = opponent.attributes.highestKey()
 
-    ScreenScaffold(section = SectionId.FIGHT, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.FIGHT,
+        onBack = onBack,
+        hint = "Read your trainer's notes on your opponent, then " +
+            "build your camp around what he found."
+    ) {
         SectionHeader(
             section = SectionId.FIGHT,
             title = "Trainer's Scouting Report"
