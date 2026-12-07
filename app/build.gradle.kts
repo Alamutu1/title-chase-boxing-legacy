@@ -12,8 +12,8 @@ android {
         applicationId = "com.titlechase.boxinglegacy"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
     }
 
     buildTypes {
@@ -34,6 +34,14 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+
+    // Rename the debug APK so the downloaded file shows the game name
+    // instead of Gradle's default "app-debug.apk".
+    applicationVariants.all {
+        outputs.all {
+            outputFileName = "Title-Chase-Boxing-Legacy.apk"
+        }
     }
 }
 
