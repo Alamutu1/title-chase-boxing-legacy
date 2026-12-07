@@ -33,7 +33,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: title-chase-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/Title-Chase-Boxing-Legacy.apk
           if-no-files-found: error
       - name: Publish dev prerelease
         uses: softprops/action-gh-release@v2
@@ -41,4 +41,4 @@ jobs:
           tag_name: dev
           name: Dev build
           prerelease: true
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: app/build/outputs/apk/debug/Title-Chase-Boxing-Legacy.apk
