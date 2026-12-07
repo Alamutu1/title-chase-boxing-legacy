@@ -87,7 +87,9 @@ enum class WeighInChoice(
     ),
     TRASH_TALK(
         "Trash Talk",
-        "Get under his skin while you keep yours. He walks in rattled.",
+        "Get under his skin while you keep yours. He walks in rattled. " +
+            "Careful: a big-hearted man feeds off this and walks in " +
+            "fired up instead.",
         15, 2, -3
     ),
     SHOVE(
@@ -186,7 +188,11 @@ data class ScheduledFight(
      * the fought bout to advance the tournament — a plain fight has
      * no tag and advances nothing.
      */
-    val tournamentTag: String? = null
+    val tournamentTag: String? = null,
+    /** v2.1: the vacant belt org (display name) this bout is fought
+     * for, or null for an ordinary bout. finishFight awards it to
+     * the winner. */
+    val vacantBeltOrg: String? = null
 ) {
     fun monthKey(): Int = year * 12 + month
     fun weeksAway(currentMonth: Int, currentYear: Int): Int =
@@ -551,5 +557,20 @@ data class FightSession(
     /** Milestone 5: ring-walk morale lifts round 1. */
     val moraleBoost: Int = 0,
     /** Milestone 5: the three judges for this fight. */
-    val judges: List<Judge> = emptyList()
+    val judges: List<Judge> = emptyList(),
+    /** v2.1: the last strategy picked, for the "repeat last" button
+     * on the strategy screen. */
+    val lastStrategy: FightStrategy? = null,
+    /** v2.1: the one-tap instinct prompt ("He's hurt — go all
+     * out?"). [instinctPrompt] is showing now; [instinctPromptShown]
+     * marks the current hurt episode as already prompted, so it
+     * never spams. It resets if he recovers past 50 health. */
+    val instinctPrompt: Boolean = false,
+    val instinctPromptShown: Boolean = false,
+    /** v2.1: set by answering the instinct prompt with GO ALL OUT —
+     * the next round is fought All Out KO, then this clears. */
+    val instinctAllOut: Boolean = false,
+    /** v2.1: the weigh-in result line (trash-talk backfire and the
+     * like), shown on the strategy screen. Null when nothing to say. */
+    val weighInNote: String? = null
 )
