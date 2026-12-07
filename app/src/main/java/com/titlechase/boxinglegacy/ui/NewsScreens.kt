@@ -73,7 +73,12 @@ fun PersonalNewsScreen(
     val trainer = career.trainer
     val monthKey = career.year * 12 + career.month
 
-    ScreenScaffold(section = SectionId.NEWS, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.NEWS,
+        onBack = onBack,
+        hint = "Read your own headlines, then tap any fighter's name " +
+            "to open their profile."
+    ) {
         SectionHeader(section = SectionId.NEWS, title = "Personal News")
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -814,7 +819,12 @@ fun BoxingNewsScreen(
     onOpenFighter: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
-    ScreenScaffold(section = SectionId.NEWS, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.NEWS,
+        onBack = onBack,
+        hint = "Read the month's fight reports, newest first, and tap " +
+            "AWARDS to see the year's winners."
+    ) {
         val groups = world.news
             .sortedWith(
                 compareByDescending<NewsItem> { it.year }
@@ -950,7 +960,12 @@ fun AwardsScreen(
     val year = world.year
     val winner = awardWinner(category, career, world, year)
 
-    ScreenScaffold(section = SectionId.NEWS, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.NEWS,
+        onBack = onBack,
+        hint = "Tap a category to see that year's winner, picked from " +
+            "the live standings."
+    ) {
         Text(
             text = "🏆 The Year in Boxing",
             color = Gold,
