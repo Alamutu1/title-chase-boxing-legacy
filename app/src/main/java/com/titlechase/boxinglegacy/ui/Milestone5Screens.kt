@@ -3,6 +3,7 @@ package com.titlechase.boxinglegacy.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +46,9 @@ import com.titlechase.boxinglegacy.ui.theme.GoldButton
 import com.titlechase.boxinglegacy.ui.theme.MenuButton
 import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
+import com.titlechase.boxinglegacy.ui.theme.ScreenScaffold
+import com.titlechase.boxinglegacy.ui.theme.SectionHeader
+import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.SectionTitle
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
 import com.titlechase.boxinglegacy.ui.theme.TextSecondary

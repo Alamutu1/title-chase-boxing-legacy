@@ -651,7 +651,8 @@ private fun FinanceOverviewTab(
                 valueText = "${trainer.purseCutPct}%"
             )
         }
-        career.promoter?.let { promoter ->
+        val promoter = career.promoter
+        if (promoter != null) {
             MoneyRow(
                 "Promoter's cut — ${promoter.cutPct}% of every purse",
                 null,
@@ -1161,7 +1162,7 @@ private fun FinancePropertyTab(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        OutlinedButton(onClick = onSellHome) {
+                        OutlinedButton(onClick = { onSellHome() }) {
                             Text(
                                 text = "Sell — " +
                                     compactMoney(propertySellValue(def))

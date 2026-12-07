@@ -130,7 +130,7 @@ fun SettingsScreen(
                         )
                     }
                     if (row.size < 3) {
-                        repeat(3 - row.size) {
+                        for (i in 0 until (3 - row.size)) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }

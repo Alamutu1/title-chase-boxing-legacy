@@ -39,6 +39,7 @@ import com.titlechase.boxinglegacy.data.flagEmoji
 import com.titlechase.boxinglegacy.model.CareerState
 import com.titlechase.boxinglegacy.model.FightMethod
 import com.titlechase.boxinglegacy.model.NewsItem
+import com.titlechase.boxinglegacy.model.NewsKind
 import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.NavySurface

@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.CareerState
+import com.titlechase.boxinglegacy.model.StaffLevel
 import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.model.careerGoals
 import com.titlechase.boxinglegacy.ui.theme.AttributeBarCompact
