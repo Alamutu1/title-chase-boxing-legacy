@@ -11,3 +11,6 @@
 local.properties
 *.apk
 *.aab
+# Release signing keystore: never in the repo. The key lives in the
+# CI secrets as base64; local builds read it from local.properties.
+keystore/title-chase-release.jks

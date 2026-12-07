@@ -1,0 +1,1405 @@
+# Title Chase: Boxing Legacy — Build Log
+
+## Phase 1 — Prove the build route (Kotlin + Jetpack Compose via GitHub Actions)
+
+**Status: MILESTONE 3 PUSHED, CI UNVERIFIED — all 8 M3 files are on GitHub at head ab2d03fc (version 0.4.0); awaiting CI result on that commit before M3 can be called verified. `dev` prerelease still holds the M2 APK (9,609,414 bytes = 9.16 MiB) until a green M3 build replaces it.**
+
+### 7 Dec 2026 ~13:32 WAT — Milestone 3 pushed (fights)
+- M3 built: arrange fight, weigh-in (Bad Blood + 4 choices), round strategy (coach advice + 10 strategies), round-by-round simulation engine (commentary, knockdowns, corner decisions, judges with hometown bias, split decisions, Hard-only robbery telegraphed on the weigh-in screen), live fight screen (speed controls, stamina bars), victory/defeat screen (Compubox, purse split, ranking climb, highlight-reel hook, rivalry heat preview, fan reactions), post-fight interview (5 mic choices with real consequences, rank-gated call-outs).
+- Files: model/Fight.kt, sim/FightSim.kt, ui/FightScreens.kt, ui/LiveFightScreen.kt, ui/FightResultScreen.kt, state/GameViewModel.kt (fight flow), MainActivity.kt (fight navigation), app/build.gradle.kts (version 0.4.0). Commits fa9fcd49 → ab2d03fc.
+- DELIVERY CHANGE (owner, 13:32 WAT): the GitHub connector asks for fresh approval on every write call and there is no always-allow, so one-by-one pushes stop. From M4 on, each milestone goes as ONE snapshot push (`github push-files`, one approval per milestone). The 8 M3 files were already pushed one-by-one before this instruction arrived, so they could not be converted to a snapshot; re-pushing them would only add a duplicate commit and another approval. Sync record established at `~/workspace/cryptoearn-gives/title-chase-boxing-legacy.muse-github-snapshot-sync.json` (8 M3 paths at head ab2d03fc) so future snapshot pushes can do the sync-base check. Exception to the rule: a single-file fix is allowed only to unblock a red CI build.
+- CI check for M3 is pending: the connector has no workflow-run tool, so the run for head ab2d03fc must be checked in the browser at https://github.com/Alamutu1/title-chase-boxing-legacy/actions. Do NOT start M4 until M3 is verified green with the APK under 10 MB.
+
+### 7 Dec 2026 — what was done
+
+- Read the research report (`~/workspace/cryptoearn-gives/game-clone-research/sim-heavyweight-boxing-research.md`).
+- Confirmed GitHub connected as **Alamutu1** (`get_me`, id 72828348).
+- Confirmed the GitHub App installation works: read access to existing repos
+  verified (`get_file_contents` on `Alamutu1/football-manager-game/README.md`
+  succeeded).
+- Scaffolding complete and ready to push — full hello-world Kotlin +
+  Jetpack Compose project in this directory:
+  - `README.md`, `.gitignore`
+  - `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`
+  - `app/build.gradle.kts` (AGP 8.5.2, Kotlin 2.0.20, Compose BOM 2024.09.00,
+    compileSdk/targetSdk 34, minSdk 24, package `com.titlechase.boxinglegacy`)
+  - `app/proguard-rules.pro`
+  - `app/src/main/AndroidManifest.xml`
+  - `app/src/main/java/com/titlechase/boxinglegacy/MainActivity.kt`
+    (hello-world screen: "Title Chase: Boxing Legacy / Hello, World! Build
+    route verified.")
+  - `.github/workflows/android.yml` (JDK 17 Temurin, Gradle 8.7 via
+    setup-gradle, Android SDK via setup-android, `gradle assembleDebug`,
+    uploads the APK as an artifact AND publishes it to a rolling `dev`
+    prerelease so it can be downloaded without a login)
+
+### The blocker
+
+- `create_repository` for `title-chase-boxing-legacy` (public) failed:
+  `POST https://api.github.com/user/repos: 403 Resource not accessible by
+  integration`.
+- Cause: GitHub Apps cannot create repositories under a personal user
+  account through the API — that call needs a user token, and the connector
+  uses an installation (App) token. This is a platform restriction, not a
+  wrong parameter.
+- Workarounds ruled out: `gh` CLI is not logged in and starting a separate
+  auth flow (device login / PAT / token in git) is forbidden by the connector
+  rules; a subagent has no live browser; pushing to an unrelated existing
+  repo would pollute another project.
+
+### 7 Dec 2026 ~10:55 WAT — repo created, push BLOCKED on App installation
+
+- Owner created the empty public repo on the GitHub website (no README,
+  no .gitignore, no licence). Confirmed empty via API: `list_commits`
+  returned `409 Git Repository is empty`.
+- Push attempt via `github push-files` (11 files, branch `main`) FAILED:
+  `POST .../repos/Alamutu1/title-chase-boxing-legacy/git/trees: 403
+  Resource not accessible by integration`.
+- Cause: the new repo is not in the Muse GitHub App installation's
+  repository selection, so the App has no write access to it. Same class
+  of 403 as the repo-creation failure, different step.
+- Fix (owner, one minute, on his phone): open
+  https://github.com/apps/meta-muse-ai/installations/new and add
+  `title-chase-boxing-legacy` to the installation's repository selection
+  (or select "All repositories"). Then tell Merlin — the push is retried
+  immediately and the Actions build runs automatically.
+- No APK built yet. APK size NOT measured — do not guess it.
+
+### Exact unblock step (owner, one minute, on his phone)
+
+1. On github.com or in the GitHub mobile app, create a new **public**
+   repository named exactly `title-chase-boxing-legacy`, with NO README,
+   NO .gitignore and NO licence (the push supplies all files).
+2. Tell Merlin it exists. The scaffold is pushed immediately and the
+   Actions build runs automatically; the APK size is then measured and
+   reported.
+3. Possible second step only if the push then fails with access denied:
+   open the Muse GitHub App installation and add the new repo to its
+   repository selection.
+
+### Phase 2 — gated
+
+No game code until Phase 1 passes (a verification APK builds cleanly in
+GitHub Actions). Planned milestones once unblocked:
+1. Create-a-boxer screen (12 attributes) + Advance Month loop
+2. Arrange fight, rankings, earnings, energy, followers
+3. Amateur career with Olympics
+4. Gym/stable management mode
+5. Dynasty/family continuation
+6. Simple 2D fight view
+7. File-based saves, multiple slots
+
+### 7 Dec 2026 ~11:05 WAT — push retry FAILED again (same 403)
+
+- Owner completed GitHub verification; parent reported the Meta Muse AI
+  installation page shows "All repositories" already selected.
+- Re-verified before pushing: repo exists, branch `main` exists, head is
+  `3c7dcfe2eed94800ad02868744fc5bed37c40a0e` ("Initial commit",
+  2026-12-07T09:55:25Z, by Alamutu1). Root listing shows exactly one file:
+  an EMPTY README.md (0 bytes) — GitHub initialized the repo with it
+  despite the no-README creation. All other scaffold paths confirmed
+  absent remotely.
+- Push attempt via `github push-files` (12 UTF-8 files: the 11-file
+  scaffold plus GAME-DESIGN.md; the 6 binary reference screenshots
+  excluded — push_files accepts UTF-8 only) FAILED at tree creation:
+  `failed to create tree: POST https://api.github.com/repos/Alamutu1/
+  title-chase-boxing-legacy/git/trees: 403 Resource not accessible by
+  integration`. Approval was granted; the 403 came from GitHub itself.
+- Read access works (list_commits, get_file_contents succeed); write
+  fails. The installation change has apparently not taken effect for the
+  App token the connector uses, or the "All repositories" selection the
+  owner saw is not the installation this connector uses.
+- No commit created, no sync record advanced, no Actions build run.
+  APK size still NOT measured — do not guess it.
+- Next steps are the parent's: re-check the installation at
+  github.com/settings/installations (meta-muse-ai, repository access),
+  consider re-saving/re-granting the installation or waiting and
+  retrying, then retry the push. No auth flow attempted by the agent.
+
+### 7 Dec 2026 ~11:11 WAT — push retry FAILED again (same 403), despite diagnostic clearing the installation
+
+- Diagnostic (parent's browser read of
+  https://github.com/settings/installations/176576512, nothing changed)
+  proved the installation itself is fine: app is "Meta Muse AI",
+  repository access is "All repositories" (selected), permissions include
+  "Read and write access to code, issues, and pull requests". The 403 is
+  NOT explained by the settings page. Hypothesis was token caching /
+  staleness on the connector side; ~20 minutes had passed since the last
+  403.
+- Retry, 2026-12-07T10:11:22Z: re-verified before pushing — repo exists,
+  branch `main` head still `3c7dcfe2eed94800ad02868744fc5bed37c40a0e`
+  ("Initial commit"); root listing at that head shows only the empty
+  README.md (0 bytes); all 11 selected files verified UTF-8/ASCII
+  (15,608 bytes total). No sync record exists (no prior successful push).
+- First push attempt was interrupted by a service restart mid-call
+  (outcome unknown); head check afterwards confirmed no commit was
+  created, so the attempt was retried. The restart also wiped /tmp,
+  including the manifest — it was recreated and the push retried.
+- Second (completed) attempt FAILED at tree creation, exact error:
+  `failed to create tree: POST https://api.github.com/repos/Alamutu1/
+  title-chase-boxing-legacy/git/trees: 403 Resource not accessible by
+  integration`. Head re-verified after the failure: still
+  `3c7dcfe2eed94800ad02868744fc5bed37c40a0e` — no partial write.
+- Conclusion: the connector's App token still has no write access to
+  this repo even though the installation page shows "All repositories"
+  with read/write code access. Either the installation the owner viewed
+  is not the installation this connector's token belongs to, or the
+  token was issued before the selection and has not been refreshed.
+  Per instructions: no further retries, no auth flow attempted.
+- No commit created, no Actions build run. APK size still NOT measured
+  — do not guess it. Phase 2 has not started, correctly gated.
+
+### 7 Dec 2026 ~11:19 WAT — files landed via GitHub WEBSITE (web UI), build running
+
+- The connector App route failed 3 times with the same 403 even though the
+  installation page shows "All repositories" + read/write code access.
+  Per the standing rule ("always look for another means"), the files were
+  put in through the GitHub website with the owner's own signed-in
+  session: "Add file > Create new file", full paths typed in, exact
+  contents pasted, one commit per file ("Add <path>"). README.md was
+  EDITED in place (it already existed empty).
+- All 10 files verified in the repo tree (commits 9e100b8, f8dd882,
+  370b735, e0d6a12, edbd514, b14f9f5, 4521bc7, c5f7818, f256cf3,
+  eaeba68). Repo now has 11 commits total.
+- README.md was fixed before upload: it said "100% fictional, no real
+  names" — that contradicted the owner's 11:02 WAT "Use real name"
+  decision. It now says real historical boxers and trainers.
+- Android CI started: 10 runs, one per push. Runs #1-9 failed quickly
+  (13-33s each) — expected, the project was still incomplete on those
+  pushes. Run #10 ("Add settings.gradle.kts", commit eaeba68, 11:19 WAT)
+  was IN PROGRESS with the build job running when checked — this is the
+  first run on the complete project.
+- APK size still NOT measured — waiting on run #10 to finish.
+
+### 7 Dec 2026 ~11:42 WAT — run #10 FAILED in ~20s. No APK, no release.
+
+- Run #10 (Android CI, commit eaeba68 "Add settings.gradle.kts",
+  2026-12-07T10:19:14Z, run id 47798943189,
+  https://github.com/Alamutu1/title-chase-boxing-legacy/actions/runs/47798943189)
+  is the first run on the complete 10-file project — and it FAILED.
+- Evidence it finished, fast: the workflow runs list showed its duration
+  frozen at "20s" in crawls at both 10:20 UTC and 10:41 UTC; a run still
+  in progress would have shown growing elapsed time. Cache-save
+  annotations (a post-job step) were already present in the 10:20 UTC
+  crawl, so the job had ended within about a minute of starting.
+- No `dev` prerelease exists: `get_release_by_tag` (tag `dev`) returned
+  404 at 11:21, 11:26, 11:31 and 11:42 WAT, and `list_releases` returned
+  `[]` — zero releases in the repo. The workflow never reached the
+  release step, so no APK was built or published.
+- Failing step NOT determined: the GitHub MCP connector exposes no
+  workflow-run or job-log tool, and the crawled run page text only
+  contains the Annotations section — the job log itself is not reachable
+  from here. The only visible anomalies are the 6 warnings on the run:
+  GitHub's cache service was erroring ("Our services aren't available
+  right now", "Cache service responded with 400") on the Gradle cache
+  restore/save and Gradle 8.7 distribution restore/save, plus
+  "setup-java v4 is deprecated, migrate to actions/setup-java@v5".
+  A 20s failure on a complete project points at an early setup step
+  (checkout / setup-java / setup-gradle / setup-android), not the Gradle
+  build itself — the build could not even have started in that time.
+  The cache-service outage is the leading suspect, NOT proven as the
+  cause. Do not claim a specific failing step without the job log.
+- No APK downloaded, no file saved. APK size still NOT measured — do not
+  guess it. Phase 2 still gated.
+- Next step (parent's): read the job log in the browser (or re-run the
+  workflow from the Actions tab — `workflow_dispatch` is enabled — since
+  a transient cache-service outage would clear on retry). Consider
+  bumping setup-java v4 to v5 in the workflow at the same time. Do NOT
+  start a new build or push from this watch task.
+
+### 7 Dec 2026 ~11:50 WAT — run #10 AND run #11 both FAILED at "Set up Android SDK"
+
+- Diagnosis (browser read of the job log): failing step is "Set up
+  Android SDK" (android-actions/setup-android@v3), 5s. Exact error:
+  `Warning: Failed to find package 'tools'` then `Error: The process
+  '/usr/local/lib/android/sdk/cmdline-tools/16.0/bin/sdkmanager' failed
+  with exit code 1`. The Gradle build never started (later steps 0s).
+- Manual retry run #11 (workflow_dispatch) failed identically in 14s
+  at the same step. Reproducible, NOT transient, NOT the project code.
+- Cause: setup-android@v3 tries to install the obsolete `tools`
+  package, which no longer exists in the SDK repositories. The
+  ubuntu-latest runner ALREADY has the Android SDK preinstalled
+  (/usr/local/lib/android/sdk), so that step is both broken and
+  unnecessary.
+- Fix: remove the "Set up Android SDK" step entirely; keep the
+  "Install SDK packages" step (sdkmanager platforms;android-34 +
+  build-tools;34.0.0). Also bump actions/setup-java v4 -> v5 (v4
+  deprecated warning). Local workflow file updated; the same edit
+  must be applied to the repo file via the GitHub website (connector
+  push still 403). The edit triggers a new run automatically.
+- APK size still NOT measured — waiting on the fixed workflow run.
+
+### 7 Dec 2026 ~12:21 WAT — run #12 FAILED in 2m 13s. No APK, no release.
+
+- Run #12 (Android CI, commit c5e8a46 "Fix Android SDK setup step",
+  triggered 2026-12-07T10:51Z, run id 47804206895,
+  https://github.com/Alamutu1/title-chase-boxing-legacy/actions/runs/47804206895)
+  is the first run on the FIXED workflow (broken "Set up Android SDK"
+  step removed, setup-java v4 -> v5).
+- Evidence it finished: a fresh crawl of the runs list at 11:21 UTC
+  shows run #12 with a final duration of "2m 13s". A run still in
+  progress would show growing elapsed time. (The individual run page
+  crawl stayed stale at 10:51 UTC throughout, so its "In progress"
+  text is outdated and is not evidence.)
+- No `dev` prerelease exists: `get_release_by_tag` (tag `dev`) returned
+  404 at ~11:21 UTC and `list_releases` returned `[]` — zero releases
+  in the repo. The workflow never reached the release step, so no APK
+  was built or published.
+- 2m 13s is too fast for a successful first Gradle build with a cold
+  cache (setup-java + setup-gradle + sdkmanager install +
+  assembleDebug), so the run failed at an early step, before the build
+  completed.
+- Failing step NOT determined: the GitHub MCP connector exposes no
+  workflow-run or job-log tool, and the crawled run page text only
+  contains the Annotations section — the job log itself is not
+  reachable from here. Do not claim a specific failing step without
+  the job log.
+- No APK downloaded, no file saved. APK size still NOT measured — do
+  not guess it. Phase 2 still gated.
+- Next step (parent's): read the job log in the browser to name the
+  failing step, as was done for runs #10/#11.
+
+### 7 Dec 2026 ~12:22 WAT — run #12: BUILD SUCCEEDED, only the release step failed
+
+- Diagnosis (browser read of the job log): the Android build itself
+  PASSED. Steps: checkout, JDK 17, Gradle 8.7, Install SDK packages,
+  Build debug APK (1m 44s, "Gradle build outcome ✅ assembleDebug"),
+  Upload APK artifact (2s) — all green. Run summary confirms an
+  **8.61 MB debug APK artifact** was produced.
+- Failing step: "Publish dev prerelease" (softprops/action-gh-release
+  @v2, 1s). Exact error: `Error: Resource not accessible by
+  integration` — HTTP 403 creating the GitHub release. The workflow
+  token lacks permission to create releases.
+- Cause: permissions, not code. Fix: add `permissions: contents:
+  write` to the build job in the workflow, and check the repo's
+  Settings > Actions > General > Workflow permissions (flip to
+  read/write if it is read-only). Then re-run; the edit triggers a
+  new run automatically.
+- APK size: 8.61 MB per the run summary (debug APK artifact) — UNDER
+  the 10 MB target. Exact byte count to be verified from the
+  downloaded artifact; do not treat 8.61 MB as the final measured
+  size until verified.
+
+### 7 Dec 2026 ~12:29 WAT — APK VERIFIED: 9,445,016 bytes (9.01 MiB), under the 10 MB target
+
+- CORRECTION: the "8.61 MB" from the run summary was the size of the
+  compressed artifact ZIP (9,031,543 bytes), NOT the APK. The APK
+  itself, extracted from the run #12 artifact and saved as
+  title-chase-debug-apk-v0.1.0.apk, measures 9,445,016 bytes =
+  9.01 MiB (9.45 MB decimal). Still under the 10 MB target. Do not
+  quote 8.61 MB as the APK size.
+- Permission fix applied: workflow commit add2c33 ("Grant release
+  permission to workflow") added `permissions: contents: write` to
+  the build job; repo Settings > Actions > General > Workflow
+  permissions was read-only and was flipped to read and write
+  (GitHub confirmed "Default workflow permissions settings saved").
+- Run #13 triggered by that commit; in progress at 12:29 WAT.
+  Monitor spawned to confirm the `dev` prerelease publishes and
+  bring back the download link.
+
+### 7 Dec 2026 ~12:29 WAT — run #13 SUCCEEDED. `dev` prerelease LIVE. PHASE 1 VERIFIED.
+
+- Run #13 (Android CI, commit add2c33 "Grant release permission to
+  workflow") SUCCEEDED. The `dev` prerelease now exists, confirmed via
+  the GitHub API (`list_releases` + `get_release_by_tag`, 12:29 WAT):
+  release id 472196228, tag `dev`, name "Dev build", prerelease,
+  created 2026-12-07T11:23:45Z, published 2026-12-07T11:25:35Z
+  (12:25 WAT), author github-actions[bot].
+- Asset: `app-debug.apk`, size **9,445,016 bytes** — byte-identical to
+  the APK verified on disk from run #12. SHA-256:
+  cf98dea93eb208311df67426faaed9f4ecf1b11a08e6399ffe14ad710ea07fdd.
+  Download count 0 at check time.
+- Release page:
+  https://github.com/Alamutu1/title-chase-boxing-legacy/releases/tag/dev
+- Direct APK download:
+  https://github.com/Alamutu1/title-chase-boxing-legacy/releases/download/dev/app-debug.apk
+- Note: the crawled Actions runs list was stale (11:21 UTC, showing
+  only up to run #12), so run #13's status was confirmed from the
+  release itself — the release could only have been created by the
+  post-fix run, and no release existed before 12:23 WAT.
+- PHASE 1 IS NOW COMPLETE: Kotlin + Jetpack Compose builds cleanly in
+  GitHub Actions and the APK publishes to a public download link, at
+  9.01 MiB — under the 10 MB target. Phase 2 (game code) is unblocked
+  whenever the parent starts it. No new build or push started by this
+  monitor.
+
+## Phase 2 — Milestone 1: Core + boxer creation + dashboard
+
+### 7 Dec 2026 ~12:38 WAT — M1 pushed as one snapshot commit c973756
+
+- Owner said "Go" at 12:31 WAT, then corrected the playtest rule at
+  12:33 WAT: NO owner playtesting between milestones. The coordinator
+  verifies each milestone itself (CI green, APK under 10 MB, flows
+  checked as far as possible without a human tester) and keeps going
+  milestone to milestone. Only genuinely owner-owned decisions come
+  back to him.
+- M1 code written by three parallel subagents against a fixed API
+  contract, then reconciled by the coordinator (7 compile breaks
+  fixed in CreationScreen: Pair field access, limitLbs, missing
+  Stance/Difficulty descriptions, Attributes operator get, Fighter
+  constructor shape; dashboard unified to theme colours and
+  displayNames, trainer/manager read from the model).
+- Files (one snapshot commit, `push_files`, 9 files, 45,497 bytes):
+  model/Models.kt (12 attributes, Ability, Origin, Trait, Difficulty,
+  WeightDivision, Style, Stance, Record, Fighter, Rivalry stub,
+  CareerState, newCareer), data/CreationData.kt (40 countries,
+  flagEmoji, rollAttributes, talentLabel, weight/height),
+  state/GameViewModel.kt (StateFlow<CareerState?>, create/abandon),
+  ui/theme/Theme.kt (navy/gold theme + GoldButton, AttributeBar,
+  StatTile, SectionTitle, MenuButton, SelectableCard),
+  ui/CreationScreen.kt (name, nickname, country, age 18-32, division,
+  style, stance, ability, origin with bonuses, traits pick-up-to-2,
+  difficulty, live attribute preview, START CAREER),
+  ui/DashboardScreen.kt (header, 12 attribute bars, 4 stat tiles,
+  10 menu buttons), ui/PlaceholderScreen.kt (later-milestone stub),
+  MainActivity.kt (creation -> dashboard -> placeholder navigation),
+  app/build.gradle.kts (versionCode 2, versionName 0.2.0,
+  + lifecycle-viewmodel-compose 2.8.5).
+- Pre-push checks: remote head was 7a9bf86; remote MainActivity.kt
+  and app/build.gradle.kts confirmed as the Phase 1 versions (no
+  divergence); the 7 new paths confirmed absent remotely.
+  BUILD-LOG.md is local-only (not in the repo).
+- CI run for commit c973756 in progress at push time. APK size NOT
+  measured yet — waiting on the run.
+
+### 7 Dec 2026 ~12:50 WAT — Milestone 1 VERIFIED: CI SUCCEEDED, `dev` prerelease updated
+
+- Run for commit c973756 ("Milestone 1: core model, boxer creation,
+  dashboard") SUCCEEDED. Evidence: the commit checks page showed the
+  build job started 2026-12-07T11:44:25Z, and the `dev` prerelease
+  asset was replaced — `get_release_by_tag` (tag `dev`, 12:48 WAT)
+  shows asset `app-debug.apk` size **9,543,819 bytes**, created
+  2026-12-07T11:47:02Z, updated 2026-12-07T11:47:03Z (12:47 WAT).
+  Release id 472196228, published_at unchanged (2026-12-07T11:25:35Z).
+  The GitHub MCP connector exposes no workflow-run tool, and the
+  crawled Actions runs list was stale (11:21 UTC), so the run number
+  and per-step status were not directly observed — the updated release
+  asset is the proof the build + publish steps completed.
+- APK downloaded and saved as
+  title-chase-debug-apk-v0.2.0.apk, verified on disk: **9,543,819
+  bytes = 9.10 MiB (9.54 MB decimal)**, byte-identical to the release
+  asset size. SHA-256:
+  e2d56da4d74bd7772e5a90f4ee996561f88fc51438c9f70694e5bd95bc262b38.
+  `file` confirms a valid Android package (APK).
+- UNDER the 10 MB target (10,485,760 bytes) with 941,941 bytes
+  headroom. Growth vs Phase 1 hello-world APK: +98,803 bytes
+  (+1.0%). Download:
+  https://github.com/Alamutu1/title-chase-boxing-legacy/releases/download/dev/app-debug.apk
+- MILESTONE 1 IS NOW COMPLETE: core model, boxer creation screen and
+  dashboard build cleanly in GitHub Actions and publish to the public
+  download link. No new build or push started by this monitor.
+
+### 7 Dec 2026 ~13:00 WAT — M2 pushed as one snapshot commit 5ec637d
+
+- M2: Advance Month + rankings + news. Three parallel subagents
+  (roster/sim, screens, Advance Month wiring), reconciled by the
+  coordinator.
+- Files (one snapshot commit, `push_files`, 10 files, 86,113 bytes):
+  model/World.kt (RosterFighter, NewsKind, NewsItem, WorldState,
+  MonthSummary), data/Roster.kt (300 real historical heavyweights:
+  60 with real confidently-known records, 240 with deterministic
+  generated records clearly marked as simulation data, not
+  historical fact; belts computed in code — top 4 hold WBC/WBA/IBF/
+  WBO, others regional by country; retired = peak ended before
+  1960; HOF = the 20 legends), sim/WorldSim.kt (generateWorld Jan
+  1960 + 3 seeded news items; advanceWorld simulates 8 bouts/month,
+  rating moves, 2-4 result news items, newest 30 kept),
+  ui/RankingsScreen.kt (tabs Rankings/Retired/HOF/Records/Lineage,
+  org filters incl. RING top-10, rank ranges, pinned YOU card),
+  ui/CareerScreen.kt (Fights/Boxrec/Rivals tabs, auto-written bio),
+  ui/NewsScreens.kt (Personal News + Boxing News),
+  ui/MonthSummaryScreen.kt, state/GameViewModel.kt (world StateFlow
+  + advanceMonth: ageing, +10 condition, -$200 living expenses,
+  followers drift, world sim), MainActivity.kt (menu wiring for the
+  5 new destinations), app/build.gradle.kts (versionCode 3, 0.3.0).
+- Reconciliation: the wiring agent assumed WorldState.news was
+  List<String> and wrote takeLast(3); the world agent's news is
+  List<NewsItem>, newest-first. Fixed to take(3).map { headline }.
+  Roster verified by count: 300 entries (60 k + 240 r), no duplicate
+  names. All screen API references grep-checked against the model.
+- Pre-push check: remote head matched the M1 sync record (c973756).
+- CI run for commit 5ec637d in progress at push time. APK size NOT
+  measured yet — waiting on the run.
+
+### 7 Dec 2026 ~13:07 WAT — Milestone 2 RUN #17 FAILED. No M2 APK, no release update.
+
+- Run #17 (Android CI, commit 5ec637d "Milestone 2: Advance Month,
+  rankings, news", run id 47815727840,
+  https://github.com/Alamutu1/title-chase-boxing-legacy/actions/runs/47815727840)
+  FAILED. Checks page: "build failed Dec 7, 2026 in 2m 18s" (runs list
+  shows 2m 22s total). 1 error and 11 warnings.
+- The single error annotation is only "Process completed with exit
+  code 1" on the build job — no compile error text is visible in the
+  annotations. The 11 warnings are all GitHub cache-service errors
+  ("Our services aren't available right now", "Cache service responded
+  with 400") on Gradle cache restore/save and Gradle 8.7 distribution
+  restore/save — the same cache-service warnings seen on failed run
+  #10. Those are warnings, not the recorded error, and this run lasted
+  2m 18s (vs 20s for run #10), so the build itself ran before failing.
+- Failing step NOT determined: the job log is not reachable from here
+  (the crawled run page only contains the Annotations section; a fetch
+  of the job page failed with a network error). Do not claim a specific
+  failing step without the job log.
+- `dev` prerelease UNCHANGED: `get_release_by_tag` (tag `dev`, ~13:05
+  WAT) still shows the M1 asset `app-debug.apk`, size 9,543,819 bytes,
+  created 2026-12-07T11:47:02Z. The workflow never reached the release
+  step, so no M2 APK was built or published.
+- No APK downloaded, no file saved. APK size NOT measured — do not
+  guess it. Milestone 2 is NOT verified.
+- Next step (parent's): read the job log in the browser to name the
+  failing step (as was done for runs #10/#11/#12), fix the cause, and
+  push a fix — the fix commit triggers a new run automatically. Do NOT
+  start a new build or push from this watch task.
+
+### 7 Dec 2026 ~13:20 WAT — Milestone 2 VERIFIED: fix commit 937cc409, CI green, APK 9,609,414 bytes
+
+- Diagnosis (browser read of the run #17 job log): single Kotlin compile
+  error, failing step "Build debug APK":
+  `MonthSummaryScreen.kt:64:37 Operator '==' cannot be applied to
+  'kotlin.Long' and 'kotlin.Int'` — `summary.moneyChange` is Long
+  (World.kt:62) compared with `== -200`. The `>= 0` on line 67 is fine
+  (literal adapts to Long for compareTo); only `==` fails because it
+  maps to `equals(Any?)`.
+- Fix (commit 937cc409, "Fix M2 compile error: compare Long moneyChange
+  to -200L", pushed via the GitHub connector, blob SHA confirmed before
+  push): line 64 `== -200` -> `== -200L`. Repo path confirmed as
+  `app/src/main/java/com/titlechase/boxinglegacy/ui/MonthSummaryScreen.kt`
+  (the log's `boxing/legacy` rendering was an artifact).
+- Grep of ALL M2 files for the same error class: Long fields are cash,
+  netWorth, moneyChange, startingCash. Only line 64 used `==`/`!=`
+  against a Long. `conditionChange` is Int, so `== 0` is fine. No other
+  fix needed.
+- Verification: the `dev` prerelease asset updated 2026-12-07T12:14:19Z
+  (after the 12:12:18Z fix commit) to **9,609,414 bytes**. APK
+  downloaded as title-chase-debug-apk-m2.apk and verified on disk:
+  **9,609,414 bytes = 9.16 MiB (9.61 MB decimal)**, SHA-256
+  a006be5d29fc4ff90491d4e054f728d1f3ef90419f0669718cef871b1a579b31.
+  UNDER the 10 MB target with 876,346 bytes headroom. Growth vs M1:
+  +65,595 bytes (+0.7%). Download:
+  https://github.com/Alamutu1/title-chase-boxing-legacy/releases/download/dev/app-debug.apk
+- MILESTONE 2 IS NOW COMPLETE: Advance Month loop, 500-fighter living
+  division rankings, Personal + Boxing News, Career Statistics. Next:
+  Milestone 3 (fights).
+
+### 7 Dec 2026 ~13:32 WAT — Milestone 3 pushed (fights), CI run #26 RED
+
+- M3's 8 files pushed one-by-one (head ab2d03fc, "Milestone 3: version
+  0.4.0"): model/Fight.kt, sim/FightSim.kt, ui/FightScreens.kt,
+  ui/LiveFightScreen.kt, ui/FightResultScreen.kt, state/GameViewModel.kt
+  (fight flow), MainActivity.kt (fight navigation), app/build.gradle.kts
+  (version 0.4.0).
+- CI run #26 RED: `compileDebugKotlin FAILED` in FightResultScreen.kt
+  lines 230 and 235 — local function `compuRow` called Row and Text
+  without a @Composable annotation.
+
+### 7 Dec 2026 — Milestone 3 fix VERIFIED (commit 33bdeb18)
+
+- Fix: added @Composable before `fun compuRow(` in FightResultScreen.kt.
+  Grep of all M3 files for the same error class found no other instance
+  (`coachAdvice` in FightScreens.kt:442 is a pure String function).
+- Single-file push (the one allowed exception to the snapshot rule for
+  unblocking a red build), commit 33bdeb18.
+- Verification: the fix commit's CI check is `build | completed | success`;
+  dev APK downloaded and measured at **9,724,102 bytes (9.27 MiB)**,
+  SHA-256 a8e287b5fb34d227aace6ad30f31a1ecf281fa71992e2558e9e29c4f766f0e46,
+  UNDER the 10 MB target. Download:
+  https://github.com/Alamutu1/title-chase-boxing-legacy/releases/download/dev/app-debug.apk
+- Style work (owner: fighters' stats and skills must matter in the ring):
+  FightSim now reads Style — Slugger +damage/-evasion, Out-Boxer
+  +accuracy/+evasion/-damage, Counter-Puncher +counter chance,
+  Boxer-Puncher balanced — plus style commentary lines and styles shown
+  on the live fight screen. Roster check (300 fighters): zero duplicate
+  full 12-attribute profiles; attribute spread widened 6 to 9 and style
+  mods strengthened in Fight.kt toOpponent. No origin-based stat shaping
+  (no fair basis). Style changes ride with the M4 snapshot push.
+
+### 7 Dec 2026 — Milestone 4 built (camps, finance, rivalries + owner additions)
+
+- New: model/Training.kt (camp focuses/lengths/incidents, trainer tiers,
+  corner staff, injuries), model/Media.kt (impromptu interviews, press
+  conferences, fan buzz), model/Finance.kt (sponsors, gym levels),
+  sim/CampSim.kt, ui/CampScreens.kt, ui/FinanceScreens.kt,
+  ui/InterviewScreens.kt, ui/RivalriesScreen.kt.
+- Changed: model/Models.kt (trainer/cutman/doctor/sponsors/gym/injury/
+  streak fields), model/World.kt (MonthSummary interview + notes),
+  model/Fight.kt (FightSession cut/hype/pressDone), sim/FightSim.kt
+  (cuts: +10% damage while cut, doctor stoppage unless Elite cutman),
+  state/GameViewModel.kt (advanceMonth money/staff/sponsors/injury/
+  ageing/trainer-leaving/impromptu roll; camps, hiring, press, buzz,
+  sponsors, retire), ui/FightScreens.kt (trainer corner lines, doctor
+  advice), ui/CareerScreen.kt (retire button, real win streak),
+  ui/DashboardScreen.kt (BUY renamed to Training Camp),
+  ui/MonthSummaryScreen.kt (money breakdown, notes, interview hint),
+  MainActivity.kt (new screens + press-conference routing),
+  app/build.gradle.kts (version 0.5.0).
+- Delivered as ONE snapshot push per the new delivery rule.
+
+### 7 Dec 2026 — Milestone 4 fix VERIFIED (commit ae1b134)
+
+- CI run #28 RED: `compileDebugKotlin FAILED` in sim/FightSim.kt —
+  `playerStyle` (line 252) and `oppStyle` (line 255) used before they were
+  declared (lines 281-282). Fix: moved both declarations above the style
+  commentary block (now lines 249-250). Grep of all M3/M4 files for the
+  same error class found no other instance (16 scan candidates were all
+  false positives: named arguments, loop variables, property access,
+  sibling-scope shadows).
+- Single-file push (the one allowed exception to the snapshot rule for
+  unblocking a red build), commit ae1b134.
+- Verification: the fix commit's CI run completed and the dev prerelease
+  asset refreshed at 13:39:21 GMT with a new size — the workflow publishes
+  the asset only after the build job succeeds. Dev APK downloaded and
+  measured at **9,806,022 bytes (9.35 MiB)**, SHA-256
+  66e3af9683f9e88d5bd49184f39b53068baa1cc13fdf619df1433c34597a4cdf,
+  UNDER the 10 MB target with 679,738 bytes headroom. Download:
+  https://github.com/Alamutu1/title-chase-boxing-legacy/releases/download/dev/app-debug.apk
+- MILESTONE 4 IS NOW COMPLETE: training camps, finance, rivalries,
+  trainers (Rookie-Legendary), corner team (cutman/doctor), impromptu
+  interviews, press conferences, fan buzz, injuries/ageing/retirement,
+  plus style effects in the fight sim. Next: Milestone 5.
+
+### 7 Dec 2026 — Milestone 5 pushed (version 0.6.0), CI run #30 RED — diagnosis pending
+
+- New: model/Competitions.kt (belts, tournament/cup/Nations states,
+  promoter pool, judges pool, legacy score, stable, dynasty, amateur),
+  sim/CompetitionSim.kt (simBout, initialBelts, topFighters,
+  bestFromCountry), state/SaveManager.kt (3 file-based JSON save slots),
+  ui/FightView2D.kt (2D fight view + HighlightReel2D),
+  ui/Milestone5Screens.kt (Competitions, Dynasty & Legacy, Save/Load,
+  Amateur Career, Ring Walk, My Stable, Promoter).
+- Changed: model/Models.kt (Attributes.highestKey), model/World.kt
+  (WorldState.belts), model/Fight.kt (FightSession moraleBoost/judges,
+  FightOutcome judgeNames/judgeScores), sim/FightSim.kt (ring-walk
+  morale in round 1, per-judge lean in scoring, judge names/scores in
+  outcome), sim/WorldSim.kt (belts assigned from day one),
+  state/GameViewModel.kt (competition calendar in advanceMonth, belt
+  transfers in finishFight, promoter cuts, entrance morale, amateur
+  bouts + Olympics, dynasty retirement, stable, rematch demands,
+  retired trainer/promoter mode, save/load), ui/FightResultScreen.kt
+  (HighlightReel2D wired in), ui/LiveFightScreen.kt (FightView2D wired
+  in), ui/DashboardScreen.kt (6 new menu entries), MainActivity.kt
+  (7 new screens wired; Career retire now opens Dynasty),
+  app/build.gradle.kts (version 0.6.0, versionCode 6).
+- Delivered as ONE snapshot push per the delivery rule: 35 files,
+  commit a95df613f1de505e291d625ccf36286fa5b66d20.
+  Sync record updated (3rd entry).
+- Pre-push checks: branch head verified ae1b134; all 5 new M5 files
+  confirmed absent remotely; local FightSim.kt diffed against head —
+  only M5 changes (moraleBoost/judges); other paths' sync base aafee4c,
+  head changed only FightSim.kt since. No divergence.
+- CI run #30 RED: https://github.com/Alamutu1/title-chase-boxing-legacy/actions/runs/47838047009
+  — "Process completed with exit code 1", 1 error + 10 warnings. The
+  warnings are GitHub cache-service failures ("Our services aren't
+  available right now", cache 400s) — infra noise. The actual error is
+  in the job log, which could NOT be read from this session: no
+  connector tool exposes workflow logs, and the GitHub API jobs
+  endpoint returned 403. Static audit of all M5 changes found no
+  compile error (constructors, enum entries, imports, same-package
+  sim helpers all checked). Next step: read the job log via a live
+  browser task and fix the exact error, or re-run — the cache outage
+  at 14:07-14:11 UTC may itself have broken the build.
+- MILESTONE 5 IS NOT VERIFIED YET: no green CI, no APK measured.
+
+### 7 Dec 2026 ~15:26 WAT — Milestone 5 fix VERIFIED (commit cf1207e9)
+
+- Diagnosis (browser read of the run #30 job log, commit a95df61):
+  four Kotlin compile errors, failing step "Build debug APK":
+  `MainActivity.kt:164:25` — `List<SaveManager.SaveInfo?>` passed
+  where `List<SaveManager.SaveInfo>` was expected; `FightSim.kt:38:18`
+  Unresolved reference 'Judge'; `FightSim.kt:38:27` Cannot infer type
+  (consequence of the missing Judge); `FightSim.kt:698:43` Unresolved
+  reference 'JUDGE_POOL'. Real code errors, not infra (11 warnings
+  were cache-service/Node.js noise only).
+- Root cause: FightSim.kt used `Judge` and `JUDGE_POOL` (both defined
+  in model/Competitions.kt, package
+  `com.titlechase.boxinglegacy.model`) without importing them — the
+  M5 author imported the other model types but missed these two.
+  GameViewModel.listSaves declared a nullable return type
+  `List<SaveManager.SaveInfo?>` while SaveManager.listSaves returns
+  non-null `List<SaveInfo>` (it filters empty slots internally), and
+  the doc comment wrongly claimed nulls.
+- Fix (single-file push, the allowed red-build exception, commit
+  cf1207e92b47447a0e0231c7968b07004b3fc4d2, 2 files): added
+  `import com.titlechase.boxinglegacy.model.JUDGE_POOL` and
+  `import com.titlechase.boxinglegacy.model.Judge` to FightSim.kt;
+  changed GameViewModel.listSaves return type to
+  `List<SaveManager.SaveInfo>` and fixed its comment. No duplicate
+  Judge/JUDGE_POOL invented. Pre-push checks: branch head verified
+  a95df61; both remote files' blob SHAs matched the local pre-fix
+  content exactly (FightSim b8595c37, GameViewModel 908c1c2b) — no
+  divergence. Sync record updated (4th entry).
+- Grep of all M5 files for the same error class: every other use of a
+  Competitions.kt type (BeltOrg, CompetitionState, DynastyState,
+  Promoter, StableFighter, AmateurBoutResult) is properly imported in
+  its file; the only other `List<...?>` is a legitimate nullable
+  `mutableStateOf` in Milestone5Screens.kt. No further fix needed.
+- Verification: the `dev` prerelease asset refreshed at 14:22:08Z
+  (after the ~14:19Z fix push) to **9,904,326 bytes** — the workflow
+  publishes the asset only after the build job succeeds. APK
+  downloaded as title-chase-debug-apk-v0.6.0.apk and verified on disk:
+  **9,904,326 bytes = 9.45 MiB (9.90 MB decimal)**, SHA-256
+  c3c4c9c370ee76349a65d132276b7c860f408536175701070677ed334d278e02,
+  `file` confirms a valid Android package. UNDER the 10 MB target
+  with 581,434 bytes headroom. Growth vs M4: +98,304 bytes (+1.0%).
+  Download:
+  https://github.com/Alamutu1/title-chase-boxing-legacy/releases/download/dev/app-debug.apk
+- MILESTONE 5 IS NOW COMPLETE: competitions (belts, Champions
+  Tournament, Knockout Cup, Nations Cup with the staggered calendar),
+  dynasty (son inherits, trainer/promoter post-career), 3 file-based
+  save slots, gym/stable, promoter, judges with per-judge lean,
+  legacy score/Hall of Fame, ring walk, amateur career + Olympics,
+  2D fight view. All Phase 2 milestones (M1-M5) are now verified
+  green with APKs under 10 MB.
+
+### 7 Dec 2026 ~15:40 WAT — APK rename + launcher icon + app label: STAGED LOCALLY, pushes BLOCKED (connector 403)
+
+- Owner feedback (screenshot of his Downloads): the downloaded file shows
+  "app-debug.apk" instead of the game name, and the install dialog shows
+  the default Android robot icon because no launcher icon was ever set.
+  Owner also asked for "Boxing" in the app name shown on the phone.
+- RENAME (ready, not pushed): app/build.gradle.kts gains an
+  `applicationVariants` block setting
+  `outputFileName = "Title-Chase-Boxing-Legacy.apk"` (version stays
+  0.6.0 / versionCode 6); .github/workflows/android.yml gains the new
+  path in BOTH the "Upload APK artifact" and "Publish dev prerelease"
+  steps. Pre-push checks: remote head still cf1207e9; workflow remote
+  content verified by blob SHA (ca16bf85) — local file was rebuilt from
+  the remote base so the push diff is exactly the two path lines
+  (the local copy had 7 extra blank lines, removed). build.gradle.kts
+  remote is still 0.5.0 — the M5 snapshot push never actually included
+  it (its 34 paths omit build.gradle.kts despite the M5 log entry
+  claiming 0.6.0), so this push also carries the intended 0.6.0 bump;
+  verified by blob SHA (remote 0.5.0 content hashes exactly to
+  aa70c6d8). No divergence beyond that intended bump.
+- ICON (ready, not pushed): artwork
+  icon-work/media-generation-title-chase-icon-0-8e8b8834-b8f7-46e0-9689-ef3ef329748a.webp
+  (1600x1600, gold belt + red gloves on navy) converted to PNG.
+  The artwork's own corners are WHITE (rounded-square on white) — flood-filled
+  from the corners with the artwork's own navy #06173A before scaling,
+  verified by eye (xxxhdpi icon checked: gold belt, red gloves, navy,
+  no white corners). Created: mipmap-mdpi/hdpi/xhdpi/xxhdpi/xxxhdpi
+  ic_launcher.png (48/72/96/144/192), ic_launcher_round.png (circular
+  crop, transparent corners), ic_launcher_foreground.png (108/162/216/
+  324/432, artwork at 72% centred on transparent, inside the 66dp safe
+  zone); mipmap-anydpi-v26 ic_launcher.xml + ic_launcher_round.xml
+  (adaptive icon, background @color/ic_launcher_background);
+  values/ic_launcher_background.xml (#06173A). Manifest gains
+  android:icon="@mipmap/ic_launcher" and
+  android:roundIcon="@mipmap/ic_launcher_round".
+- LABEL (ready, not pushed): AndroidManifest.xml android:label
+  "Title Chase" -> "Title Chase Boxing". File name, package name and
+  README/repo title unchanged.
+- BLOCKED — connector 403, four attempts: `github push-files` for the
+  rename (2 files) failed at tree creation every time —
+  `failed to create tree: POST .../git/trees: 403 Resource not
+  accessible by integration` — at ~15:30, ~15:32, ~15:37 and ~15:40 WAT.
+  Same failure class as 11:05/11:11 WAT today; the connector route
+  worked as recently as the M5 fix push (~14:19Z). NOTHING was pushed:
+  remote head is still cf1207e9, no CI run triggered, no release
+  changed. The sync record was correctly NOT advanced.
+- SECOND BLOCKER — binary files: `push_files` accepts UTF-8 only, so
+  the 15 icon PNGs can NEVER go through the connector. They need the
+  GitHub website upload route (browser task in the owner's signed-in
+  session, "Add file > Upload files", as used for the scaffold at
+  11:19 WAT), or another means. The text files (manifest, adaptive
+  XMLs, color XML, the 2 rename files) can go via the connector once
+  its write access recovers — but the manifest + adaptive XMLs must
+  NOT be pushed before the PNGs exist remotely, or the build goes red
+  on missing resources.
+- NEXT: when the connector recovers, push the 2 rename files first,
+  verify CI green + new download link, then upload the icon PNGs via
+  the website and push the manifest/XML text files, verify CI green +
+  APK under 10 MB + icon/label present in the APK. Until then the live
+  download is still the old link:
+  https://github.com/Alamutu1/title-chase-boxing-legacy/releases/download/dev/app-debug.apk
+  (M5 APK, 9,904,326 bytes, 9.45 MiB).
+
+## v2 (0.7.0) — owner playtest feedback build, 7 Dec 2026
+
+Owner go-ahead 7 Dec ~16:44 WAT ("You can go ahead and make the v2
+now."). All 21 feedback items + the knockdown/count/bell briefs +
+the 6 approved unique features, in one snapshot push. Version bump:
+0.6.0/versionCode 6 -> 0.7.0/versionCode 7.
+
+### 1. Continue / Load bug — cause and fix
+- CAUSE (diagnosed in code, not guessed): `GameViewModel._career`
+  starts null on every launch, and `MainActivity.TitleChaseApp`
+  sent `career == null` straight to `CreationScreen`. Nothing on
+  launch ever called `listSaves()` / `loadGame()`, and the Saves
+  screen was only reachable from the dashboard menu, which needs a
+  career in memory. The save files themselves were sound
+  (`openFileOutput`, internal files dir, persists across quit).
+  So a returning player with a valid save was forced to create a
+  new career. The owner's save file was never deleted or
+  overwritten by anything in this build.
+- FIX (`MainActivity.kt` rewritten): launch flow is Splash ->
+  Story intro (first launch ever) or Start Choices (later launches
+  with saves) -> creation/dashboard. `StartChoicesScreen` offers
+  CONTINUE (most recently played career, by `savedAt`, manual
+  slots + autosave) and LOAD GAME (the 3 slots) whenever ANY save
+  exists; creating a new career is never the only option. The
+  Saves screen is reachable with no career in memory, and its Back
+  returns to the choices. Trace verified in code: save -> quit ->
+  relaunch -> splash (tap) -> Continue appears -> `loadGame(slot)`
+  restores boxer, money, month, rankings from the saved JSON.
+
+### 2. Autosave + save hardening
+- `SaveManager.kt`: `AUTOSAVE_SLOT = 0` (never listed among manual
+  slots); atomic `save()` (temp file + rename, fallback direct
+  write, returns Boolean); `CURRENT_VERSION = 1` with a version
+  guard on load; `listSaves()` through `readSaveInfo()` with
+  `optLong("savedAt")`; `loadAutosaveInfo()`; `importRaw()`
+  (validates v <= 1 + career + world, lands in the autosave slot);
+  `readRaw()` for export. `careerFromJson` reads every field with
+  `opt*` defaults, so old saves load.
+- `GameViewModel.autosave()` writes slot 0 and sets "✓ Autosaved".
+  Hooks: after every fight result (`finishFight`), after every
+  Advance Month, and on `onPause`/`onStop` in `MainActivity`.
+  Manual slots untouched. `FileProvider`
+  (`com.titlechase.boxinglegacy.fileprovider`, `res/xml/file_paths.xml`,
+  cache-path) added to the manifest for Settings export; import
+  validates before landing in the autosave slot.
+- `FightRecord` JSON extended with `rounds` and `purse`.
+
+### 3. Splash + intro
+- `ui/IntroScreen.kt`: `SplashScreen` on EVERY launch — full
+  screen navy, gold trim frame, soft gold glow, belt art 180dp,
+  "TITLE CHASE" 44sp Oswald Bold gold + "BOXING LEGACY" 24sp,
+  one rotating hype line (5 lines, `GameSettings`
+  `splash_line_index`), pulsing "TAP TO CONTINUE". NO timer, NO
+  auto-advance (owner correction 16:36 WAT): it stays until the
+  player taps; the tap handler covers the whole screen with a
+  `done` guard; music keeps playing through the tap.
+  `StoryIntroScreen` (first launch only): 4 story lines +
+  TAP TO START. `StartChoicesScreen` (later launches): CONTINUE /
+  LOAD GAME / NEW CAREER + music toggle. `intro_seen` flag in
+  SharedPreferences.
+
+### 4. Music + toggle + bell
+- Original loop `res/raw/title_chase_theme.ogg` (92,222 bytes,
+  50 s, 22050 Hz mono OGG Vorbis, Am7-Fmaj7-Cmaj7-G pads + bell
+  melody + soft bass + feedback-delay reverb, crossfaded seam,
+  composed in code by `tools-compose-music.py`, no licensed music).
+  `MusicManager` (MediaPlayer loop, base volume 0.35 x user %,
+  swell from 0.35 to 1.0 in ~2 s on the splash, every call
+  guarded). Plays on intro/menu/dashboard, quietly under fights.
+- Toggle: clear speaker button on the splash, story intro,
+  start choices, dashboard AND Settings; persisted
+  (`music_enabled`, default ON); off stops immediately, on
+  resumes immediately, no restart (`MainActivity` holds the
+  state and passes `toggleMusic` down). Verified by code trace.
+- Bell: original `res/raw/bell.ogg` (7,922 bytes, 2.0 s, sine
+  partials 660 Hz + 1.51x/2.51x/3.76x/5.40x, 5 ms fade-in,
+  `tools-compose-bell.py`). `SoundEffects.playBell` at 0.9 x
+  Sound Volume — louder than music, independent of the music
+  toggle (rings with music off). Rings on `FightAction.BELL`
+  lines: opening bell ("DING! The opening bell rings — the
+  fight is on!", first line of round 1), every round start, every
+  round end ("The bell ends round N — back to the corners!"),
+  final bell ("The final bell! The fight goes to the judges!").
+  No bell on a mid-round stoppage. Sound Volume slider in
+  Settings (`sound_volume_pct`, default 100), distinct from music.
+
+### 5. Fight scene — auto-scroll, matching visuals, knockdowns, count
+- `LiveFightScreen`: `LazyColumn` + `LazyListState`, reveals one
+  line at a time at the persisted Commentary Speed (Normal
+  1400 ms), auto-scrolls to the newest line, pause/resume
+  button, six speed pills. Header "🔔 ROUND X OF N" + big round
+  clock (time of the newest line, never its own timer) + "Plan:
+  {strategy}". Stamina tiles side by side with % + bar +
+  stamina word + health status (STUNNED when health <= 30,
+  TIRING when stamina < 40).
+- One event stream: `FightSim` tags every line with a
+  `FightAction`; `FightView2D` draws exactly that action (jab /
+  cross / hook / uppercut / body shot / combination / counter =
+  attacking glove extends; block = both gloves up; dodge = lean
+  back; clinch = fighters converge; knockdown/KO/TKO = flat on
+  the canvas + star; cut = red drop). Code-trace verified: a jab
+  event shows a jab, a knockdown shows a fall.
+- KNOCKDOWN TUNING (`sim/FightSim.kt`): old hard rule (big punch
+  + health <= 35 -> KD, -12 health) replaced by a per-landed-punch
+  chance: base 0.045 big / 0.006 normal x (0.6 + power/100) x
+  (1.6 - victimChin/100) x (1.0 + (100 - victimHealth)/100) x
+  punch multiplier (UPPERCUT 1.4, HOOK 1.2, COMBINATION 1.1,
+  CROSS/COUNTER 1.0, JAB 0.6, BODY_SHOT 0.5) x
+  (1 + (killer-50)*0.004), Glass Jaw x1.5, Iron Chin x0.5
+  (opponent traits read off chin: >= 88 x0.5, <= 45 x1.5),
+  clamped 0.002..0.20. Fall costs -8 health. 3 KDs in a round =
+  TKO (wave-off after a beaten 3rd count).
+- CUTS + SWELLING, both sides now (old: player cut only,
+  opponent never): big punch on a worn-down fighter (health <
+  80), 3% chance, +10% damage while cut, doctor stoppage at
+  health < 30 + 25% roll (Elite cutman blocks it for the player
+  only). Swelling: big punch on a hurt fighter (health < 50),
+  4% chance, -0.03 hit chance for the rest of the fight.
+- REFEREE COUNT: `FightAction.COUNT` added. Every knockdown
+  generates, in the same lines stream: "Down he goes!" /
+  "Down you go!", then one COUNT line per number reached
+  ("The referee counts... 1...", "2...", ...), then "HE BEATS
+  THE COUNT AT {n}!" (HURT, big) + wobbly line, or "HE'S NOT
+  GETTING UP — 10! KNOCKOUT!" (KNOCKOUT, big, endReason
+  "knockout"). Beat chance = 0.62 + (chin-60)*0.006 +
+  (heart-60)*0.006 + (recovery-60)*0.003 + health*0.003 -
+  0.20 per extra KD this round, clamped 0.10..0.95. Rise-at =
+  10 - round(beatChance*6) +/- 1, clamped 3..9. Beating it
+  costs -5 health, -10 stamina. Badly hurt after rising
+  (health < 25): corner/doctor check shown either way — player
+  + Elite cutman steadies him, else 35% corner stops it; opponent
+  35% towel, else "His corner lets him go on — but the doctor
+  is watching closely." Big-number overlay in `LiveFightScreen`
+  (digit parsed from the same revealed line, 64sp + count*6sp
+  Oswald, "THE COUNT" label, big-moment colour) + referee
+  figure drawn beside the downed man in `FightView2D`.
+  Count-out KO fixed in `playRound`: `playerWon` now also checks
+  `updated.countOut || updated.oppStopped` (a count-out or a
+  referee/doctor/corner stoppage ends with opp health > 0; the
+  old formula would have recorded those wins as losses).
+  Recovery between rounds is skipped when the fight ended (a
+  KO'd man no longer regains health to 5). `FightOutcome` /
+  `FightSession` gained player/opp knockdowns, cuts, swelling,
+  `countOut`, `playerCountOut`, `oppStopped`, `lastRiseAt`,
+  `lingeringInjury`. `FightResultScreen` gained "The Fight Story"
+  (KD/count/injury lines from the outcome's real numbers only).
+  `finishFight` computes the lingering injury (player cut ->
+  25%, swelling only -> 15%, always CUT_EYE 1 month, only if no
+  injury already) and extends the Boxing News result body with
+  the fight story ("dropped twice, beaten at the count of 9",
+  "counted out at 10", "cut over the left eye").
+- HURT ESCALATION / CORNER / CROWD / REFEREE STOPPAGE (Round 2
+  screenshot, own wording throughout): health crossing 50 then
+  30 fires a hurt line once per threshold per fighter per fight;
+  corner shouts (25% on a big punch landing on a hurt man);
+  crowd lines (30% on big punches, new CROWD_LINES); referee
+  stoppage when a big punch leaves a previously-knocked-down
+  fighter at health 1-10 ("The referee steps in — he cannot
+  defend himself any more!", TKO).
+- BALANCE CHECK — headless sim `tools/fight-sim.py` (500 fights
+  each, NORMAL, 10 rounds, NATURAL), before vs after:
+  - slugger-vs-weak-chin: OLD 52.8% fights w/ KD, 0.77 KD/fight
+    (0.60 on opp); NEW 68.8%, 1.03/fight (0.64 on opp),
+    count-outs 22.0% of fights, beat-the-count 78.6%,
+    injuries 22.4%, lingering 2.2%.
+  - average-vs-average: OLD 32.0%, 0.48/fight; NEW 66.4%,
+    1.03/fight, count-outs 12.0%, beat 88.3%, injuries 21.6%.
+  - featherfist-vs-iron-chin: OLD 12.8%, 0.19/fight (0.06 on
+    opp); NEW 46.2%, 0.62/fight but only 0.18 KD on the
+    iron-chinned opp per fight, count-outs 5.6%, beat 91.0%.
+  - slugger-vs-iron-chin: OLD 18.6%, 0.27/fight (0.00 on opp);
+    NEW 50.8%, 0.69/fight (0.20 on opp), count-outs 8.8%.
+  A slugger fight usually has a knockdown; a feather-fist almost
+  never drops an iron chin; injuries stay a small minority
+  (~1 in 5 fights shows a cut or swelling; ~1 in 50 leaves the
+  player with a lingering cut eye).
+
+### 6. Distinct section graphics + colourful rule
+- `SectionId` enum + `SectionHeader` + `SectionCard` +
+  `ScreenScaffold` in `ui/theme/Theme.kt`: one shared dark navy
+  base, per-section accent / onAccent / tinted background /
+  2-letter glyph / tagline / header style (BANNER/STRIP/PLATE).
+  Every major screen wrapped in `ScreenScaffold` (scrollable
+  content + FIXED gold "← BACK" button at the bottom, outside
+  the scroll area) + its `SectionHeader`. No-Back screens, by
+  design: LiveFight (a round in progress), Corner (between
+  rounds), Interview/PressConference/MonthSummary/FightResult
+  (forward-only flow screens with CONTINUE/answer buttons),
+  WeighIn Back = Cancel (same action). CreationScreen wired to
+  CREATION (gold) + section background.
+- Colours: Dashboard gold #F2C230; Training orange #FF8A3D;
+  Fight red #FF5252; Rankings sky #4FC3F7; Finance emerald
+  #2ECC71; News magenta #EC407A; Competitions purple #AB47BC;
+  Dynasty silver #CFD8DC; Saves teal #26A69A; Amateur lime
+  #9CCC65; Stable tan #BCAAA4; Promoter cyan #00E5FF; Ring Walk
+  rose #F48FB1; Creation gold; Feed indigo #5C6BC0; Posters deep
+  orange #FF7043; Timeline deep purple #7E57C2; Goals green
+  #43A047. Training vs Finance are unmistakably different:
+  Training is orange on a warm dark-brown tint with camp cards
+  and diary; Finance is emerald on a dark-green tint with a
+  money-grade plate and 12 functional tabs. Gold titles, green
+  money, red danger/retire, gold selected tabs/filters, medal
+  gold/silver/bronze in records, player row highlighted.
+- Dashboard rewritten: full name "TITLE CHASE" + "BOXING LEGACY"
+  in gold Oswald (26sp + 13sp letterspaced) with month/year,
+  music toggle + Settings gear in the title row; save-notice
+  line (auto-clears 4s); Next-step banner from real state;
+  fighter card (nickname + name, record, age/style/stance/
+  division, belts, talent, trainer + REAL camp bonus +
+  specialty, manager); 12 attributes in 2 columns
+  (`AttributeBarCompact`, colour by value tier); 4 stat tiles
+  (Net Worth compact, Condition, Rank, Followers); grouped menu
+  (FIGHT NIGHT / YOUR CAREER / THE WORLD / GAME) with big 64dp
+  buttons in each destination's section colour + glyph.
+- Settings screen (new `ui/SettingsScreen.kt`): Commentary
+  Speed (6 options), Font Size (5 options), Music toggle +
+  volume slider, Sound Volume slider (bell/crowd, distinct from
+  music), Career (START A NEW FIGHTER / SHARE MY SAVE FILE /
+  LOAD A SAVE FILE), "Title Chase v0.7.0 (build 7)", autosave
+  note. Every control real.
+- Fonts: Oswald Bold + SemiBold (Google Fonts, OFL, from
+  github.com/google/fonts, instanced + subset to U+0020-007E,
+  U+00A0-00FF, U+2000-206F), `oswald_bold.ttf` 23,276 bytes +
+  `oswald_semibold.ttf` 23,340 bytes = 46,616 bytes total.
+  `OswaldFamily` + `TitleChaseTypography` in Theme.kt: Oswald
+  for display/headline/title/label (headings, buttons, big
+  numbers app-wide), system sans for body. Main title gold
+  with shadow via `titleTextStyle()`.
+
+### 7. Personal News / Boxing News / Awards
+- Personal News rewritten (`ui/NewsScreens.kt`, 1,190 lines):
+  identity card, WHERE YOU STAND (dynamic prose from real
+  state), RANKINGS card, NEXT FIGHT (or where to book one),
+  WORD FROM YOUR CORNER (real trainer quote + Trainer Journey
+  bond line), RIVALRIES card (top rival, SETTLED badge),
+  THIS MONTH life events (real events only), LAST FIGHT (from
+  fightHistory: result, "TKO R2/10", month/year, purse),
+  FINANCES (net worth — total career earnings is NOT tracked
+  separately, so net worth is shown honestly), WHAT THE PRESS
+  SAYS (state-derived variants, own wording), REPUTATION
+  slider (computed 0-100 from sponsors, Bad Blood, family,
+  win streak, social goodwill; Crowd Enemy / The Heel / The
+  Contender / Crowd Favourite / The People's Champion;
+  😈 Booed / 😇 Cheered ends), Rivalries count card, CONDITION
+  bar. Boxing News ("The Fight Paper"): monthly newspaper,
+  newest month first, articles from real `world.news` (short
+  templates, no invented venues/knockdown counts), gold AWARDS
+  button. Awards ("The Year in Boxing"): only the 3 computable
+  categories (Fighter of the Year, Young Fighter, KO of the
+  Year) — Fight of the Year, Upset, Comeback, Olympic Champions,
+  World Amateur stay hidden (no data).
+
+### 8. Finance — 12 upgraded tabs
+- `ui/FinanceScreens.kt` rewritten (1,867 lines), horizontally
+  scrollable tab row: Overview, Sponsors, Markets, Business,
+  Property, Luxury, Family, Friends, Home, Trainer, Bank, News.
+  Upgrades: Sponsors — real offers with trade-offs (big money
+  that costs fan goodwill vs smaller money that boosts buzz),
+  loyalty months +%, manager-deal badge; Markets — 6 assets
+  with visible price/return/volatility, MONEY SENSE grade reacts
+  (holdings down > 20% = -10, loans hurt, businesses/savings
+  help); Business — 4 businesses paying monthly income, buy /
+  upgrade (max 3) / sell (half back); Property — 3 homes, buy /
+  sell (70% back), recovery bonus; Luxury — 4 buys raising fans
+  and reputation for real money, sell (half back, fans stay);
+  Family — family time once/month (+8 morale, +5 condition),
+  send money home ($100/$250/$500); Friends — 4 friends, hang
+  out once/month each (+closeness, morale, condition);
+  Home — home base recovery/upkeep + home gym levels; Trainer —
+  Trainer's Corner with state-derived advice + corner team
+  (cutman/doctor); Bank — savings 1%/mo, loans to `maxLoan(rank)`
+  at 2%/mo, overdraft warning when cash < monthly bills; News —
+  MONEY news from `financeMonth` market moves (tabs connect).
+  `financeMonth()` runs every Advance Month (sponsor loyalty,
+  business income, home upkeep, savings/loan interest, market
+  moves + news, morale drift, friend gifts). No tab hidden: all
+  12 are functional. `FightRecord` purses feed career earnings.
+
+### 9. Career / Rankings / Records / Rivalries
+- Career screen: record tiles (WINS green / LOSSES red / DRAWS
+  grey), stats grid, org rankings, tabs FIGHTS / BOXREC /
+  RIVALS. BOXREC = the player's full record book from
+  `fightHistory` (opponent, W/L/D, method "TKO R2/10", date,
+  round, purse) + bio from real data. Retire buttons fixed at
+  the bottom (RETIRE, RETIRE & NEW FIGHTER -> son career).
+- Rankings: tabs Rankings/Retired/HOF/Records/Lineage, org
+  filters (empty orgs dimmed/disabled), rank ranges built from
+  the REAL roster size (300 fighters: 1-100/101-200/201-300
+  only — 301+ ranges never shown), pinned YOU card, rich rows
+  (rank Oswald gold, flag, nickname + name, 👑 for belt
+  holders, age, style, rating, record green right, org chips).
+  RECORDS tab: 7 real categories, top 5 each (Most Wins, Most
+  KOs, Highest KO% min 10W, Most Fights, Best Win% min 15F,
+  Retired Fewest Defeats min 30F 25W, Oldest Active Boxer).
+  Hidden (no data): longest reigns, title-fight counts, fastest
+  stoppage, career earnings, longest win streak.
+- Rivalries: gold-outlined "👑 CHALLENGE A CHAMPION" button
+  (rank gate enforced in Arrange Fight), "One challenge a
+  month. Bad blood fattens the purse — finish it under the
+  lights.", "🏁 Grudges closed: N", rival cards with flag/rank/
+  record, SETTLED badge, "YOUR SERIES: W - L" from fightHistory,
+  last result line, HEAT bar.
+
+### 10. Six approved unique features (owner, 7 Dec ~17:09 WAT)
+- LIVING SOCIAL FEED (`model/Social.kt`, `ui/SocialFeed.kt`,
+  SectionId FEED indigo #5C6BC0): 6-8 posts generated from real
+  state (top rival trash talk, fan praise/doubt, press hot
+  takes, call-out when rank <= 50); replies RESPECTFUL /
+  CONFIDENT / TRASH_TALK / SILENT move followers, goodwill and
+  Bad Blood; one answer per post (`feedReplies`,
+  `socialGoodwill` in CareerState + JSON; goodwill feeds the
+  Personal News reputation score).
+- FIGHT POSTERS (`ui/Posters.kt`, POSTERS #FF7043): big fights
+  (title / rivalry / Bad Blood >= 30) get a gold-framed poster
+  (names, records, date, invented venue, belts at stake,
+  result stamped after the fight, UPCOMING before it); collection
+  capped at 30, newest first. Kind "FINAL" is never produced —
+  no tournament-final signal exists at schedule time.
+- YOUR STORY TIMELINE (`ui/Timeline.kt`, TIMELINE #7E57C2):
+  pure `careerTimeline()` from fightHistory + career state
+  (Debut, First Win, First KO, First Loss, Comeback Win, 10th
+  Win, Rivalry Settled, Champion Today dated at the current
+  month/year and labelled as the present — no invented date,
+  Undefeated Run at win streak >= 5); tapping a node expands
+  its fight result (opponent, result, method, round, date,
+  purse).
+- REAL TRAINING DRILLS (`ui/Drills.kt`): Heavy Bag (marker
+  sweep ~1.2 s, 5 taps on the sweet spot) and Speed Bag (beat
+  every 700 ms, 8 taps in rhythm), each under 30 s, skippable
+  ("skip drills, take the standard bonus"); result scales camp
+  gains (null -> 1.0, >= 90 -> 1.15, >= 70 -> 1.0, >= 40 ->
+  0.75, else 0.5, positive gains only) and shows in the camp
+  diary. `runTrainingCamp(..., drillScore: Int? = null)`.
+- CAREER GOALS (`model/Goals.kt`, `ui/Goals.kt`, GOALS #43A047):
+  all four belts, retire undefeated (wins >= 10, losses 0,
+  appears at wins >= 5), avenge a loss (one per real lost-to
+  opponent, names them), beat a rival 3x, Fighter of the Year
+  (Awards rule), earn $1M (`careerEarnings`, incremented by
+  purseNet per fight). Completion shows "🏆 Goal complete:
+  {title}! Legacy +10." via `checkGoals()` after fights and
+  months; legacy display = goals completed x 10. Dashboard
+  goals strip (top 3 incomplete + progress).
+- TRAINER JOURNEY: the trainer is a former fighter who never
+  won a belt; the bond only grows. REMOVED the old harsh rule
+  in `advanceMonth` (trainer left after 3 straight losses,
+  left when cash < fee, warned at 2 losses) — no other leave
+  logic existed anywhere. `trainerBond` (hire = 10, fire = 0,
+  +2 per camp, cap 100) adds +1 per 25 bond to camp gains;
+  first title together shows "🏆 We did it — {trainer} finally
+  has his champion!"; corner bond lines by tier in Personal
+  News; Hall of Fame induction line when retired + Hall of
+  Fame. Dream fights (#6) REJECTED by the owner — NOT built.
+
+### 11. No-copy whole-game check (owner rule, 7 Dec ~16:52 WAT)
+- All 19 `hbc-*` reference screenshots were read and the code
+  was grepped for their exact phrasing. Rewritten in v2:
+  `WeighInChoice` descriptions (all 4), WeighInScreen layout
+  (own side-by-side weight tiles + navy choice cards, not their
+  green-bordered card + 4 coloured buttons), StrategyScreen
+  coach lines + camp cards + strategy rows (own vertical list,
+  not their 2-col grid + gold button), Personal News labels
+  and status/press/reputation wording, Boxing News paper name
+  ("The Fight Paper") + Awards name ("The Year in Boxing") +
+  winner write-ups, Finance labels ("MONEY SENSE", "Team
+  shares", "YOUR TRAINER'S TAKE"), Rivalries labels/button,
+  Settings/Career/FightResult/Milestone5/Theme/Dashboard/
+  Rankings comments. Verified clean by grep afterwards (only
+  generic terms kept deliberately: "Generational Talent",
+  "BOXREC" per the owner's explicit instruction, record
+  categories, strategy names, factual result displays like
+  "TKO R2/10"). Layouts are Title Chase's own arrangement
+  throughout. The six early `Screenshot_2026-12-07-10-5*`
+  research files were not re-checked as v2 models.
+
+### 12. Icons + size
+- Icon PNGs optimised in place with PIL quantize (opaque
+  MEDIANCUT, transparent FASTOCTREE, 256 colours,
+  Floyd-Steinberg): 620,954 -> 160,139 bytes, saved 460,815
+  bytes (74%). Dimensions unchanged, transparency counts
+  byte-identical, mean RGB difference 1.4-3.0/channel,
+  xxxhdpi eye-checked (gold belt, red gloves, navy, no white
+  corners, no visible banding). Files are palette mode (P) now.
+  NOTE: the optimised PNGs are local only — the connector
+  cannot push binaries, so they still need the GitHub website
+  upload route before the final size verification can pass.
+- Added assets: music 92,222 + bell 7,922 + fonts 46,616 =
+  146,760 bytes. Size math: live APK 10,530,301 - 460,815
+  (icons) + 146,760 (new assets) + ~30-50 KB code ≈ 10.25M —
+  under the 10,485,760 limit ONLY with the optimised icons in
+  the repo.
+
+### 13. Scoring fix + sim verification (item 30)
+- Rounds are scored from what actually happened: damage, knockdowns,
+  hurt states, stamina collapse, ring control. One net knockdown
+  loses the round 10-8, two or more 10-7; then damage margin > 2,
+  hurt, gassed, then ANY damage edge; only exactly-tied rounds go
+  to a judge lean. The decision follows the rounds — a dominated
+  fighter cannot win on points.
+- Robbery decisions are 3%, close fights only, marked
+  "CONTROVERSIAL DECISION" on the result screen, with press
+  calling it a robbery, angry fans, and a clear rematch path.
+  All three judges' cards are shown round by round.
+- Headless sim (tools/fight-sim.py, 500 fights each, NORMAL,
+  10 rounds): decision matches the damage-winner AND the
+  rounds-winner — slugger-vs-weak-chin 98.5%, average 97.0%,
+  featherfist-vs-iron-chin 96.8%, slugger-vs-iron-chin 98.8%
+  (target ~95% MET); wrong winner 0.3-2.3%, draws 0.8-1.9%;
+  knockdown violations 0 in all archetypes; robberies 0-1.1%
+  of decisions. OLD model: clear-agree ~92-94%, knockdown
+  violations 16-59.
+
+### 14. Starting money + scheduling (items 31-32)
+- Starting cash raised in Models.kt Difficulty: Easy $5,000 ->
+  $7,500, Normal $2,000 -> $4,000, Hard $1,000 -> $2,000.
+  Living expenses and camp costs unchanged.
+- Arranged fights are scheduled ahead, never the same day:
+  normal fight 1 month out (4 weeks), big fight (belt at stake
+  or Bad Blood >= 30) 2 months (8 weeks). A second fight is
+  always booked after the last booked one — no two fights in
+  the same month. The date and venue show at once; the fight
+  sits in a Scheduled Fights list with a countdown ("Fight in
+  6 weeks", "Fight week!"). The gap is for preparation: the
+  4/6/8-week camps map to it, sparring mimics the opponent,
+  the press conference sits in the gap, the camp diary and
+  coach's advice name the opponent. Weigh-in happens on fight
+  week; the fight itself only happens when its date arrives
+  (startDueFight). Dashboard shows the next fight with a
+  countdown and a clear next step (Start camp / Press
+  Conference / Weigh In). Career FIGHTS tab lists booked
+  fights; availableOpponents excludes booked opponents.
+
+### 15. Money system (item 33)
+- SaveManager JSON for all money fields (including the new
+  trainerBondCutUsed flag on CareerState). Monthly payment runs
+  in order in advanceMonth: income first, then living $200,
+  gym fee, trainer/cutman/doctor retainers; every step posts a
+  ledger line via postMoney() + a MoneyLine; MonthSummary shows
+  the money breakdown and moneyChange is the exact sum.
+- Warning-then-leave: month 1 unpaid = warning + note + news;
+  month 2 = that team member leaves, counter reset, cheaper
+  tiers re-hireable. Trainer bond exception: bond >= 50 waits
+  3 unpaid months instead of 2; bond >= 75 gives a one-time 5%
+  purse cut instead of the tier %, tracked by
+  trainerBondCutUsed, reset on hire/fire. Manager leaves after
+  3 months with no purse (monthsWithoutPurse, reset in
+  finishFight); free re-hire from the Finance Sponsors tab
+  with fresh names. finishFight populates all FightOutcome
+  purse fields (trainer cut by tier ROOKIE 3 / PRO 5 / ELITE 8
+  / EPIC 10 / LEGENDARY 12; manager 15%, 5% with a promoter,
+  0% with no manager). FightResultScreen shows the purse
+  breakdown; Finance has a 13th tab, Ledger (newest-first,
+  balance-after per line) + a broke banner; gym fee added to
+  monthlyOut (was missing); dashboard broke priority in
+  nextStepText; "Can't afford — $X" disabled labels on
+  finance buttons.
+- KNOWN GAP (honest): camps, gym/market/business/property/
+  luxury buys, bank moves and family money still move cash
+  WITHOUT a ledger line, and tournament prizes also add cash
+  without one. Monthly money and purses are fully traced; the
+  rest is a follow-up (one shared postMoney call per spend
+  site). The trainer NEVER leaves over losses — non-payment
+  is the only exception to the Trainer Journey rule.
+
+### 16. Challenges + tournaments (items 34-35)
+- New model/Challenge.kt (RIVALRY / CONTENDER / MANDATORY;
+  challenger name/record/rank, kind, belt org, issued
+  month/year, purse offer, warned, negotiated, wentPublic)
+  + CareerState.challenges + SaveManager JSON (all fields
+  optional on load). Generation runs monthly in advanceMonth:
+  rivalry (Bad Blood >= 40, ~40%/month), contender (player
+  holds a belt, 25% + 10% per extra belt, purse 2x base),
+  mandatory (belt held 6 months without a defence, tracked by
+  lastDefenceKey — which finishFight now updates on every belt
+  win/defence; old saves holding belts start the clock from
+  the current month, not instantly). Arrival: Boxing News item
+  + social feed post + dashboard notice + "CHALLENGED YOU"
+  badge on the Rivalries card.
+- Answers: Accept (books per the scheduling rule; a
+  renegotiated purse rides as hype 50 = +25% via the purse
+  formula); Decline (-100 followers, +15 Bad Blood, -10
+  goodwill, news item); Negotiate once (50% agree purse +25%,
+  25% refuse +Bad Blood 5, 25% goes public +goodwill -5, press
+  news + feed post). Mandatory: declining only earns the
+  warning, the challenge stays open; warn at 2 months, STRIP
+  the belt at 3 (news + dashboard + month-summary note; the
+  belt becomes vacant — no "fight for the vacant belt" path
+  yet, so a stripped belt cannot be won back until that is
+  built). Unanswered rivalry challenges heat +5 Bad Blood a
+  month; settled rivals reignite to at least 40; non-mandatory
+  challenges expire after 3 months. Rematch demand in
+  finishFight: a beaten rival with Bad Blood >= 30 demands a
+  rematch ~50% of the time.
+- Tournaments rebuilt as real fights: Champions Tournament
+  invite in April if rank <= 8 (Accept/Decline on the
+  Competitions screen; decline costs nothing; unanswered
+  invites lapse in May); group bout 1 in May, group bout 2
+  in June — win BOTH to reach the July final. Knockout Cup:
+  "Enter the Knockout Cup" button in January, any rank;
+  quarter-final Jan, semi-final Feb, final Mar; one loss (or
+  draw) and out. Nations Cup: call-up in October, even years,
+  if best-ranked from his country; semi-final Nov, final Dec;
+  the team needs 2 wins out of 3 (player's bout + two
+  countrymen's, simmed). Every player bout is booked as a
+  real ScheduledFight with a tournamentTag and PLAYED round
+  by round — never simulated (guard in both
+  GameViewModel.canSimulateFight and FightDetailScreen).
+  A tournament bout whose month passes unfought is forfeited.
+  A plain fight booked in a tournament bout's month is bumped
+  a month later (cascading), so two fights never share a
+  month. Prizes: Cup $3,000, Champions $5,000, Nations
+  $4,000 (+ followers). "Call off" on the Career FIGHTS tab
+  cancels a booked fight; calling off a tournament bout is a
+  forfeit. The old auto-sim tournament months (simBout
+  deciding the player's cup/tournament/nations runs) are
+  deleted.
+
+### 17. Fighter profile + living world + 7 additions + tutorial (items 36, 39, 40)
+- Fighter profile (new ui/FighterProfileScreen.kt): 12
+  attribute bars with numbers, style + derived trait, stance,
+  age, height, weight, country/flag, record + KO%, rank,
+  belts, HOF/retired badges, rivalry card with head-to-head;
+  the player's own profile uses his real traits, hometown,
+  career earnings and fight history; "COMPARE WITH ME"
+  side-by-side bars with the stronger value highlighted +
+  scoreline; fixed gold BACK via ScreenScaffold. Every row
+  is tappable: Rankings (all 300, pinned YOU card, 7 Records
+  rows, Lineage cards), Rivalries cards, Career (VIEW MY FULL
+  PROFILE button, scheduled opponents, FIGHTS recent rows,
+  BOXREC rows, RIVALS cards), Boxing News name chips,
+  Personal News links, social feed chips. 500 -> 300 fix:
+  RAW_ROSTER is exactly 300; the tagline now reads "300
+  fighters. One champion." Honest gaps: rank movement does
+  not exist anywhere; career earnings do not exist for roster
+  fighters; hometown is not in RosterFighter (country only);
+  roster height/weight are toOpponent derivations; last-5
+  comes from the living world's fightLog.
+- Living world: advanceWorld rewritten — up to 24 AI bouts a
+  month (was 8), greedy rank-proximate pairing within 30
+  ranks, last month's pairings excluded, month-seeded random.
+  Winner +1 win (+1 KO ~35%, round 1-12) +1 rating, loser
+  +1 loss -1 rating (clamped 50-99); losing runs tracked.
+  Ageing in January only (18-24 +1/yr, 33-35 -1/yr, 36+ -2/yr).
+  Retirements: 42+ always, 38+ at 25%/yr, 35+ with 3+ straight
+  losses at 50%/yr, 30+ past peakEnd at 100%; retired are
+  flagged, never deleted. Debuts replace retirements each
+  January (min 3 / max 8, +2/max 10 if active < 200), age
+  18-21, 0-0, rating 58-68, names never reused. Belts
+  preserved; a champion losing with his belt on the line
+  loses it to the winner; vacant belts repaired to the best
+  active fighter not holding a major belt. News: 2-4 bout
+  items a month (title changes, defences, upsets, KOs,
+  decisions) + January retirements/debuts, capped at 30.
+  WorldState.fightLog (newest first, cap 200) feeds profiles,
+  scouting and news.
+- Quick Start: gold card atop CreationScreen, preset Marcus
+  Hale "The Hammer" (USA, 20, Boxer-Puncher, Orthodox,
+  Street Kid, traits Big Heart + Fast Hands, Normal
+  difficulty), one tap through createCareer to ArrangeFight.
+  No rename feature exists, so the UI does not promise one.
+- First-fight coach tutorial: gold "COACH'S FIRST WORD"
+  banner on the strategy and fight screens, once only,
+  "Got it" dismiss, persisted flags.
+- Pre-fight scouting report (new ui/ScoutingScreen.kt):
+  strengths/weaknesses from real attributes, how to beat
+  him, last 5 from the world fight log, style and trait;
+  quoted in the coach's corner advice.
+- Simulate small fights: new FightDetailScreen; ordinary
+  fights only (no belts, Bad Blood < 30, fight week only),
+  two-step confirm, resolves via startDueFight + playRound
+  (NATURAL) + finishFight. Title, rivalry, tournament and
+  mandatory fights are ALWAYS played, never simulated.
+- Haptics (new state/Haptics.kt): heavy punch 60 ms,
+  knockdown 180 ms, knockout 450 ms, bell 80 ms; try/catch
+  guarded; respects the toggle, no-vibrator and the system
+  vibrate setting. Toggle in Settings next to sound controls,
+  persisted haptics_enabled, default ON.
+- Release build: keystore keystore/title-chase-release.jks
+  (alias title-chase, RSA 2048, PKCS12, validity 9125 days,
+  7 Dec 2026 - 1 Dec 2051; SHA-256 fingerprint
+  85:3B:38:8E:DD:66:39:44:B5:6A:29:5A:40:6E:6C:3F:3D:A6:AD:7D:
+  BA:72:1D:45:65:88:4C:E8:E6:4E:37:D1); passwords ONLY in
+  local.properties on this VM (gitignored) as
+  release.keystore.* — never printed, never committed.
+  app/build.gradle.kts release has isMinifyEnabled = true,
+  isShrinkResources = true, conditional signing applied only
+  when all four values exist; .github/workflows/android.yml
+  builds the signed release when the 4 GitHub secrets exist,
+  debug fallback otherwise, same dev-prerelease publish.
+  Parent must add the 4 secrets: KEYSTORE_BASE64 (base64 of
+  the keystore file), KEYSTORE_PASSWORD, KEY_ALIAS
+  (= title-chase), KEY_PASSWORD (= same value as
+  KEYSTORE_PASSWORD, because keytool warned PKCS12 ignores a
+  distinct key password). CI never goes red for lack of
+  secrets. Medical suspensions were DROPPED by the owner
+  (7 Dec ~18:11 WAT) — no suspension/forced-rest/waiting
+  mechanic anywhere in the game.
+- Quick tutorial: 6 cards after splash + story intro, BEFORE
+  boxer creation (dashboard, arrange a fight, train, fight,
+  win and climb, mind your money), Skip visible on every
+  card, last card "CREATE YOUR BOXER"; shown once via
+  tutorial_seen; "Replay tutorial" in Settings.
+
+### 18. Count stages + asset-tolerance fix (owner steer, 7 Dec ~18:06 WAT)
+- During the referee count the downed fighter's state is
+  visible and changes: counts 1-3 flat/dazed; counts 4-7 a
+  high-Heart man (Heart >= 65, health > 0) visibly tries to
+  rise ("He's stirring at 4 — he's trying to rise!", "He's up
+  on one knee at 6…") while a badly hurt/low-Heart man barely
+  moves ("He's barely moving at 5…"); counts 8-10 he either
+  rises (wobbly, referee checking) or fails (a trier sinks
+  back at 9, "his legs won't hold him", a non-trier stays
+  flat). Trying depends on Heart, not on the outcome — a
+  high-Heart man can try and still fail. Implemented: new
+  FightAction.RISING and FightAction.BEAT_COUNT in
+  model/Fight.kt; runRefereeCount in sim/FightSim.kt (count
+  lines + trying lines + BEAT_COUNT beat line, all in the one
+  event stream); ui/FightView2D.kt (half-raised rising pose —
+  diagonal body, one knee, glove planted; referee beside the
+  wobbly man on BEAT_COUNT, waving both arms on KNOCKOUT/TKO;
+  neutral corner kept for a rising man); ui/LiveFightScreen.kt
+  (big count number stays up through RISING lines, digit
+  parsed from the line text).
+- ASSET-TOLERANCE FIX (unblocks CI now): the v2 code push
+  (commit e170ad13) FAILED in CI (run 47868730821) because
+  the repo has NO res/raw and NO res/font (both 404 via the
+  GitHub API), but the code referenced R.raw.title_chase_theme,
+  R.raw.bell, R.font.oswald_bold, R.font.oswald_semibold —
+  unresolvable symbols, so the build could not compile. CI
+  logs cannot be read (API returns 403 "Must have admin rights
+  to Repository"). Fix: music, bell and Oswald now resolve by
+  NAME at runtime (resources.getIdentifier(...), id 0 =
+  silent/system-sans fallback) instead of R.raw/R.font, so the
+  build compiles without the binaries and the full experience
+  activates on the next launch once the parent uploads them.
+  Files: state/MusicManager.kt, state/SoundEffects.kt,
+  ui/theme/Theme.kt (OswaldFamily is now a var defaulting to
+  FontFamily.Default + initOswaldFamily(context);
+  TitleChaseTypography built per composition),
+  MainActivity.kt (calls initOswaldFamily(this) first in
+  onCreate). Verified: zero remaining R.raw/R.font references
+  in code (only comments). The 4 binary assets still need the
+  GitHub website upload: res/raw/title_chase_theme.ogg
+  (92,222 B), res/raw/bell.ogg (7,922 B),
+  res/font/oswald_bold.ttf (23,276 B),
+  res/font/oswald_semibold.ttf (23,340 B).
+
+### Push + verification
+- Verification (CI run, APK bytes, icon + "Title Chase Boxing"
+  label inside the APK, renamed asset) to be recorded here
+  after the push.
+
+### STAGED FOR WEBSITE UPLOAD — connector push BLOCKED (7 Dec 2026 ~18:45 WAT)
+- The v2 completion push was tried ONCE via the connector
+  (`github push-files`, 61 files, 1,283,771 bytes) and FAILED
+  the same way as the four 7 Dec ~15:30-15:40 failures:
+  "failed to create tree: POST
+  https://api.github.com/repos/Alamutu1/title-chase-boxing-legacy/git/trees:
+  403 Resource not accessible by integration". No commit was
+  created — remote head verified still e170ad13 afterwards.
+  No retry was made, per the standing rule. The sync record
+  was NOT advanced.
+- STAGED LOCALLY — upload these 61 files via the GitHub
+  website (same paths, from this folder), in one commit if
+  the website allows, message: "v2 (0.7.0) completion:
+  challenges + tournaments, fighter profiles, living world,
+  money tracking, scoring fix, count stages, asset-tolerance
+  fix, release build":
+  .github/workflows/android.yml, .gitignore, BUILD-LOG.md,
+  GAME-DESIGN.md, OWNER-FEEDBACK-2026-12-07.md,
+  app/build.gradle.kts, app/proguard-rules.pro,
+  app/src/main/AndroidManifest.xml,
+  app/src/main/res/xml/file_paths.xml, tools/fight-sim.py,
+  and ALL 51 Kotlin files under app/src/main/java/ (the full
+  list is also saved at
+  ~/workspace/cryptoearn-gives/title-chase-boxing-legacy-staged-files.txt).
+- ALSO STILL NEEDING WEBSITE UPLOAD (binaries — the connector
+  cannot push them): the 4 asset files
+  (res/raw/title_chase_theme.ogg 92,222 B, res/raw/bell.ogg
+  7,922 B, res/font/oswald_bold.ttf 23,276 B,
+  res/font/oswald_semibold.ttf 23,340 B) and the 15 optimised
+  icon PNGs under app/src/main/res/mipmap-*/ (160,139 B
+  total). The build compiles without them (asset-tolerance
+  fix, section 18), but the full music/bell/Oswald experience
+  and the under-10-MiB size need them in the repo.
+- AFTER the website upload: verify the new CI run is GREEN,
+  download the dev APK, confirm bytes, confirm the icon files
+  and the "Title Chase Boxing" label are inside, confirm the
+  published asset is Title-Chase-Boxing-Legacy.apk, and record
+  the result here. The release build needs the 4 GitHub
+  secrets (section 17) or CI falls back to debug.
