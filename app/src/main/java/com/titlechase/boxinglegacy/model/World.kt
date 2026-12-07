@@ -28,7 +28,11 @@ data class RosterFighter(
     val rating: Int,
     val orgs: List<String>,
     val retired: Boolean,
-    val hallOfFame: Boolean
+    val hallOfFame: Boolean,
+    /** Consecutive losses in world bouts. Drives retirement: a veteran
+     * on a losing run hangs up his gloves sooner than one still winning.
+     * Reset to 0 on a win. Not part of a fighter's historical record. */
+    val consecutiveLosses: Int = 0
 )
 
 enum class NewsKind {
@@ -46,13 +50,37 @@ data class NewsItem(
     val kind: NewsKind
 )
 
+/** One bout fought between two AI fighters in the living division.
+ * [fighterName] is the winner, [opponentName] the loser; [result] is
+ * always "win" from the winner's side (kept so news and profiles can
+ * phrase it either way round). [method] is "KO", "TKO" or "decision".
+ * [winnerRank] / [loserRank] are the ranks on the night, so an upset
+ * (a low-ranked winner) can be spotted without re-deriving it. */
+data class WorldFightResult(
+    val fighterName: String,
+    val opponentName: String,
+    val result: String,
+    val method: String,
+    val month: Int,
+    val year: Int,
+    val round: Int = 12,
+    val isUpset: Boolean = false,
+    val isTitleFight: Boolean = false,
+    val winnerRank: Int = 0,
+    val loserRank: Int = 0
+)
+
 data class WorldState(
     val fighters: List<RosterFighter>,
     val month: Int,
     val year: Int,
     val news: List<NewsItem>,
     /** Milestone 5: who holds each belt in the world (not the player). */
-    val belts: List<BeltHolder> = emptyList()
+    val belts: List<BeltHolder> = emptyList(),
+    /** The division's real results, newest first, capped at 200.
+     * Boxing News and fighter profiles read this; retired fighters
+     * stay in [fighters] (and in here) as history, never deleted. */
+    val fightLog: List<WorldFightResult> = emptyList()
 ) {
     /** Ranking is the fighter's index + 1 in the rating-sorted list, or null if absent. */
     fun rankOf(name: String): Int? =
@@ -70,5 +98,8 @@ data class MonthSummary(
     /** Milestone 4: an impromptu interview caught the fighter this month. */
     val interview: ImpromptuScenario? = null,
     /** Monthly finance and staff notes, e.g. trainer left, sponsor paid. */
-    val notes: List<String> = emptyList()
+    val notes: List<String> = emptyList(),
+    /** v2 accurate money: every dollar in and out this month, so the
+     * player can see exactly where the money went. */
+    val moneyLines: List<MoneyLine> = emptyList()
 )

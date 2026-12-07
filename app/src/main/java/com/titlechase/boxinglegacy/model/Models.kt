@@ -167,9 +167,9 @@ enum class Trait(val displayName: String, val description: String) {
 }
 
 enum class Difficulty(val displayName: String, val startingCash: Long) {
-    EASY("Easy", 5000L),
-    NORMAL("Normal", 2000L),
-    HARD("Hard", 1000L)
+    EASY("Easy", 7500L),
+    NORMAL("Normal", 4000L),
+    HARD("Hard", 2000L)
 }
 
 enum class WeightDivision(val displayName: String, val limitLbs: Int) {
@@ -288,6 +288,29 @@ data class CareerState(
     val loan: Long = 0L,
     /** The record book (Career > BOXREC): every professional fight. */
     val fightHistory: List<FightRecord> = emptyList(),
+    /** v2 scheduling: fights arranged for future dates, earliest
+     * first. A fight leaves this list when it is fought or called
+     * off — never before, so quitting mid fight-week loses nothing. */
+    val scheduledFights: List<ScheduledFight> = emptyList(),
+    /** v2 accurate money: every dollar, newest last, capped at 60. */
+    val moneyLedger: List<MoneyEntry> = emptyList(),
+    /** v2 accurate money: unpaid months per team member. One unpaid
+     * month warns; the second (third for a high-bond trainer) they
+     * leave. Reset to 0 the month they are paid. */
+    val trainerUnpaidMonths: Int = 0,
+    val cutmanUnpaidMonths: Int = 0,
+    val doctorUnpaidMonths: Int = 0,
+    /** v2 accurate money: months since the last purse. At 3, the
+     * manager walks — a manager who earns nothing moves on. */
+    val monthsWithoutPurse: Int = 0,
+    /** v2 challenges: monthKey of the last title win or defence.
+     * A belt left undefended for 6 months draws a mandatory. */
+    val lastDefenceKey: Int = -1,
+    /** v2 challenges: challenges issued TO the player and still
+     * unanswered — rivalry call-outs, contender challenges and
+     * mandatory defences. Answered (or expired) challenges leave
+     * this list. */
+    val challenges: List<Challenge> = emptyList(),
     /** Milestone 6 (v2): the living social feed — post ids already
      * answered, and goodwill built up by respectful replies. */
     val feedReplies: List<String> = emptyList(),
@@ -302,6 +325,10 @@ data class CareerState(
      * A new trainer starts at 10; firing (the player's choice only)
      * resets it to 0. The trainer never leaves on his own. */
     val trainerBond: Int = 0,
+    /** v2 accurate money: true once the high-bond trainer's one
+     * discounted purse cut (5% at bond 75+) has been used. A new
+     * trainer starts with this false; firing resets it. */
+    val trainerBondCutUsed: Boolean = false,
     /** Milestone 6 (v2): first belt won with the current trainer. */
     val firstTitleWithTrainer: Boolean = false
 )

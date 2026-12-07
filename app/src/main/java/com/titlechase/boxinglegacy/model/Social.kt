@@ -46,7 +46,10 @@ data class SocialPost(
     val month: Int,
     val year: Int,
     /** The rival this post is about, when it is a rival post. */
-    val rivalName: String? = null
+    val rivalName: String? = null,
+    /** Roster fighter this post is about, when it names one:
+     * tap the name chip on the post to open his profile. */
+    val fighterName: String? = null
 )
 
 /** A saved poster for one big fight: title fights and grudge fights. */
@@ -118,7 +121,8 @@ fun socialFeedPosts(career: CareerState, world: WorldState): List<SocialPost> {
                 "a real fighter.",
             month = month,
             year = year,
-            rivalName = topRival.opponentName
+            rivalName = topRival.opponentName,
+            fighterName = topRival.opponentName
         )
         if (topRival.badBlood >= 30) {
             posts += SocialPost(
@@ -130,7 +134,52 @@ fun socialFeedPosts(career: CareerState, world: WorldState): List<SocialPost> {
                     "talk in the ring, where it belongs.",
                 month = month,
                 year = year,
-                rivalName = topRival.opponentName
+                rivalName = topRival.opponentName,
+                fighterName = topRival.opponentName
+            )
+        }
+    }
+
+    // v2 challenges: a pending challenge is talked about — the
+    // challenger calls the player out, and the fans pick sides.
+    for (challenge in career.challenges) {
+        val beltPart = if (challenge.beltOrg != null) {
+            " for the ${challenge.beltOrg} belt"
+        } else {
+            ""
+        }
+        posts += SocialPost(
+            id = "challenge-${challenge.challengerName}",
+            author = challenge.challengerName,
+            authorKind = AuthorKind.FIGHTER,
+            text = "$firstName, I have said it plain — I want " +
+                "you$beltPart. Sign the fight and let the ring " +
+                "settle it.",
+            month = month,
+            year = year,
+            rivalName = challenge.challengerName
+        )
+        posts += SocialPost(
+            id = "challenge-fan-${challenge.challengerName}",
+            author = "Dee",
+            authorKind = AuthorKind.FAN,
+            text = "${challenge.challengerName} just called out " +
+                "${player.name}$beltPart. This is the fight I have " +
+                "been waiting for — make it happen!",
+            month = month,
+            year = year
+        )
+        if (challenge.wentPublic) {
+            posts += SocialPost(
+                id = "challenge-public-${challenge.challengerName}",
+                author = "The Fight Paper",
+                authorKind = AuthorKind.PRESS,
+                text = "Purse talks between ${player.name} and " +
+                    "${challenge.challengerName} have broken down " +
+                    "in public. Both camps blame each other — and " +
+                    "the fans are picking sides.",
+                month = month,
+                year = year
             )
         }
     }
@@ -145,7 +194,8 @@ fun socialFeedPosts(career: CareerState, world: WorldState): List<SocialPost> {
                 "one had the whole gym on its feet. ${player.name} " +
                 "is the real deal — I have been saying it since the debut.",
             month = month,
-            year = year
+            year = year,
+            fighterName = player.name
         )
     } else if (career.consecutiveLosses >= 2) {
         posts += SocialPost(
@@ -156,7 +206,8 @@ fun socialFeedPosts(career: CareerState, world: WorldState): List<SocialPost> {
                 "${player.name}, but the next one has to be a win. " +
                 "No more excuses, champ.",
             month = month,
-            year = year
+            year = year,
+            fighterName = player.name
         )
     } else {
         posts += SocialPost(
@@ -167,7 +218,8 @@ fun socialFeedPosts(career: CareerState, world: WorldState): List<SocialPost> {
                 "The climb is slow, but every win feels earned. " +
                 "Keep going, champ.",
             month = month,
-            year = year
+            year = year,
+            fighterName = player.name
         )
     }
     posts += SocialPost(
@@ -184,7 +236,8 @@ fun socialFeedPosts(career: CareerState, world: WorldState): List<SocialPost> {
                 "watching this kid work."
         },
         month = month,
-        year = year
+        year = year,
+        fighterName = player.name
     )
 
     // The press: a hot take on the ranking, and one on the belts.
@@ -206,7 +259,8 @@ fun socialFeedPosts(career: CareerState, world: WorldState): List<SocialPost> {
                 "The long road is the only road."
         },
         month = month,
-        year = year
+        year = year,
+        fighterName = player.name
     )
     posts += SocialPost(
         id = "press-2",
@@ -231,7 +285,8 @@ fun socialFeedPosts(career: CareerState, world: WorldState): List<SocialPost> {
                 "ever has."
         },
         month = month,
-        year = year
+        year = year,
+        fighterName = player.name
     )
 
     // A lower-ranked fighter calls the player out, top 50 only.
@@ -249,7 +304,8 @@ fun socialFeedPosts(career: CareerState, world: WorldState): List<SocialPost> {
                     "I will take his spot — simple as that.",
                 month = month,
                 year = year,
-                rivalName = challenger.name
+                rivalName = challenger.name,
+                fighterName = challenger.name
             )
         }
     }
