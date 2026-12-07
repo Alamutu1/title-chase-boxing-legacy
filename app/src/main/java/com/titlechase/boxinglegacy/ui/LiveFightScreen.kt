@@ -65,7 +65,11 @@ fun LiveFightScreen(
     session: FightSession,
     playerName: String,
     playerStyle: Style,
-    onRoundFinished: () -> Unit
+    onRoundFinished: () -> Unit,
+    /** v2.1 instinct moment: GO ALL OUT — next round is All Out KO. */
+    onGoAllOut: () -> Unit = {},
+    /** v2.1 instinct moment: stay patient — dismisses the prompt. */
+    onStayPatient: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lines = session.currentRoundLines
@@ -377,6 +381,69 @@ fun LiveFightScreen(
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
+        // v2.1 instinct moment: he is badly hurt — one tap to go all
+        // out, or stay patient. Shown once per hurt episode, from
+        // the fight session, never spammed.
+        if (session.instinctPrompt && session.outcome == null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = NavySurface),
+                border = androidx.compose.foundation.BorderStroke(2.dp, Gold)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "💥 HE'S HURT — GO ALL OUT?",
+                        color = Gold,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = OswaldFamily
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "${session.opponent.name} is wobbling. " +
+                            "Pour it on now, or stay patient and pick " +
+                            "your shots?",
+                        color = TextPrimary,
+                        fontSize = 14.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onGoAllOut,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Gold,
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Text(
+                                text = "GO ALL OUT",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Button(
+                            onClick = onStayPatient,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NavySurface,
+                                contentColor = TextPrimary
+                            )
+                        ) {
+                            Text(
+                                text = "Stay patient",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
         if (finished) {
             GoldButton(
                 text = "Continue",
