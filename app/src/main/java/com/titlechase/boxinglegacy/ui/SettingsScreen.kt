@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +63,11 @@ fun SettingsScreen(
     onImportSave: () -> Unit,
     saveNotice: String?,
     onReplayTutorial: () -> Unit = {},
+    /** Start a fresh career from scratch. Wired by the game-logic
+     * workstream in MainActivity, mirroring what the dashboard's
+     * old "Start a new career" link did (abandon the current career
+     * and go back to the dashboard). Behind a warning dialog. */
+    onNewCareer: () -> Unit = {},
     onBack: () -> Unit
 ) {
     // Sound volume lives in GameSettings, like the music volume, and
@@ -74,6 +81,9 @@ fun SettingsScreen(
     var hapticsEnabled by remember {
         mutableStateOf(GameSettings.isHapticsEnabled(context))
     }
+    // New career sits behind a warning: ending the current career
+    // is not undoable from here.
+    var showNewCareerConfirm by remember { mutableStateOf(false) }
     ScreenScaffold(section = SectionId.DASHBOARD, onBack = onBack) {
         SectionHeader(section = SectionId.DASHBOARD, title = "Settings")
 
@@ -374,6 +384,24 @@ fun SettingsScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Button(
+                onClick = { showNewCareerConfirm = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFFF5252),
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "🔄  START A NEW CAREER",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
                 onClick = onExportSave,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -434,6 +462,53 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
+
+        if (showNewCareerConfirm) {
+            AlertDialog(
+                onDismissRequest = { showNewCareerConfirm = false },
+                title = {
+                    Text(
+                        text = "Start a new career?",
+                        color = TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Your current career ends and a new one " +
+                            "begins from scratch. This cannot be undone.",
+                        color = TextPrimary,
+                        fontSize = 14.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showNewCareerConfirm = false
+                            onNewCareer()
+                        }
+                    ) {
+                        Text(
+                            text = "Start new career",
+                            color = Color(0xFFFF5252),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showNewCareerConfirm = false }
+                    ) {
+                        Text(
+                            text = "Keep my career",
+                            color = Gold,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            )
         }
     }
 }
