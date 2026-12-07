@@ -1,5 +1,8 @@
 package com.titlechase.boxinglegacy.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +46,7 @@ fun SocialFeedScreen(
     career: CareerState,
     world: WorldState,
     onReply: (String, FeedReply) -> Unit,
+    onOpenFighter: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val posts = socialFeedPosts(career, world)
@@ -90,6 +95,29 @@ fun SocialFeedScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
+                // The fighter this post is about: tap the chip to
+                // open his profile (set on the post in Social.kt).
+                if (post.fighterName != null) {
+                    val fighterName = post.fighterName
+                    Box(
+                        modifier = Modifier
+                            .clickable { onOpenFighter(fighterName) }
+                            .border(
+                                1.dp,
+                                Color(0xFF4FC3F7),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = fighterName,
+                            color = Color(0xFF4FC3F7),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 Text(
                     text = post.text,
                     color = TextPrimary,

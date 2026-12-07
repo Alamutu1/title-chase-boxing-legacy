@@ -2,6 +2,7 @@ package com.titlechase.boxinglegacy.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,23 +62,19 @@ private enum class RankingsTab(val label: String) {
     LINEAGE("Lineage")
 }
 
-/** Rank ranges for a 500-fighter roster. */
+/** Rank ranges for a 300-fighter roster. */
 private fun rankRanges(total: Int): List<Pair<String, IntRange>> {
     val ranges = mutableListOf<Pair<String, IntRange>>()
     if (total >= 1) ranges += "1-100" to 1..100
     if (total > 100) ranges += "101-200" to 101..200
     if (total > 200) ranges += "201-300" to 201..300
-    if (total > 300) ranges += "301-400" to 301..400
-    if (total > 400) ranges += "401-500" to 401..500
     return ranges
 }
 
 private fun rangeLabelFor(rank: Int): String = when {
     rank <= 100 -> "1-100"
     rank <= 200 -> "101-200"
-    rank <= 300 -> "201-300"
-    rank <= 400 -> "301-400"
-    else -> "401-500"
+    else -> "201-300"
 }
 
 @Composable
@@ -112,9 +109,15 @@ private fun ChipRow(
     }
 }
 
-/** One fighter row: rank, flag, name, age/style, record, belt chips. */
+/** One fighter row: rank, flag, name, age/style, record, belt chips.
+ * Tapping it opens the fighter's full profile. */
 @Composable
-private fun FighterRow(rank: Int, fighter: RosterFighter, year: Int) {
+private fun FighterRow(
+    rank: Int,
+    fighter: RosterFighter,
+    year: Int,
+    onOpenFighter: (String) -> Unit = {}
+) {
     val age = year - fighter.birthYear
     val record = if (fighter.draws > 0) {
         "${fighter.wins}-${fighter.losses}-${fighter.draws} (${fighter.kos})"
@@ -125,7 +128,9 @@ private fun FighterRow(rank: Int, fighter: RosterFighter, year: Int) {
         BeltOrg.entries.firstOrNull { it.displayName == org }?.major == true
     }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenFighter(fighter.name) },
         colors = CardDefaults.cardColors(containerColor = NavySurface)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -197,11 +202,13 @@ private fun FighterRow(rank: Int, fighter: RosterFighter, year: Int) {
     }
 }
 
-/** One record category: a gold header and the top 5 rows. */
+/** One record category: a gold header and the top 5 rows.
+ * Tapping a row opens that fighter's profile. */
 @Composable
 private fun RecordsSection(
     title: String,
-    rows: List<Pair<RosterFighter, String>>
+    rows: List<Pair<RosterFighter, String>>,
+    onOpenFighter: (String) -> Unit = {}
 ) {
     if (rows.isEmpty()) return
     SectionTitle(text = title)
@@ -222,6 +229,7 @@ private fun RecordsSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clickable { onOpenFighter(fighter.name) }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -271,6 +279,7 @@ fun RankingsScreen(
     world: WorldState,
     playerName: String,
     playerRank: Int,
+    onOpenFighter: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(RankingsTab.RANKINGS) }
@@ -325,8 +334,9 @@ fun RankingsScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Pinned player card.
+                // Pinned player card — tap to open your own profile.
                 Card(
+                    onClick = { onOpenFighter(playerName) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = com.titlechase.boxinglegacy.ui.theme.NavySurfaceLight
@@ -355,7 +365,7 @@ fun RankingsScreen(
                     orgOk && rangeOk
                 }
                 for ((index, fighter) in filtered) {
-                    FighterRow(rank = index + 1, fighter = fighter, year = world.year)
+                    FighterRow(rank = index + 1, fighter = fighter, year = world.year, onOpenFighter = onOpenFighter)
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 if (filtered.isEmpty()) {
@@ -370,7 +380,7 @@ fun RankingsScreen(
             RankingsTab.RETIRED -> {
                 val retired = ranked.filter { (_, fighter) -> fighter.retired }
                 for ((index, fighter) in retired) {
-                    FighterRow(rank = index + 1, fighter = fighter, year = world.year)
+                    FighterRow(rank = index + 1, fighter = fighter, year = world.year, onOpenFighter = onOpenFighter)
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 if (retired.isEmpty()) {
@@ -387,7 +397,7 @@ fun RankingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 val hallOfFame = ranked.filter { (_, fighter) -> fighter.hallOfFame }
                 for ((index, fighter) in hallOfFame) {
-                    FighterRow(rank = index + 1, fighter = fighter, year = world.year)
+                    FighterRow(rank = index + 1, fighter = fighter, year = world.year, onOpenFighter = onOpenFighter)
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 if (hallOfFame.isEmpty()) {
@@ -408,13 +418,15 @@ fun RankingsScreen(
                     title = "🥊 Most Career Wins",
                     rows = ranked.sortedByDescending { (_, f) -> f.wins }
                         .take(5)
-                        .map { (_, f) -> f to "${f.wins} wins" }
+                        .map { (_, f) -> f to "${f.wins} wins" },
+                    onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "💥 Most Career Knockouts",
                     rows = ranked.sortedByDescending { (_, f) -> f.kos }
                         .take(5)
-                        .map { (_, f) -> f to "${f.kos} KOs" }
+                        .map { (_, f) -> f to "${f.kos} KOs" },
+                    onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "🎯 Highest KO Percentage (min 10W)",
@@ -426,7 +438,8 @@ fun RankingsScreen(
                         .map { (_, f) ->
                             val pct = (f.kos * 100 / f.wins)
                             f to "$pct%"
-                        }
+                        },
+                    onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "📋 Most Career Fights",
@@ -436,7 +449,8 @@ fun RankingsScreen(
                         .take(5)
                         .map { (_, f) ->
                             f to "${f.wins + f.losses + f.draws} fights"
-                        }
+                        },
+                    onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "📈 Best Win Percentage (min 15F)",
@@ -452,7 +466,8 @@ fun RankingsScreen(
                             val total = f.wins + f.losses + f.draws
                             val pct = f.wins * 100 / total
                             f to "$pct% (${f.wins}-$total)"
-                        }
+                        },
+                    onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "🏆 Retired with Fewest Defeats (min 30F, 25W)",
@@ -463,7 +478,8 @@ fun RankingsScreen(
                     }
                         .sortedBy { (_, f) -> f.losses }
                         .take(5)
-                        .map { (_, f) -> f to "${f.wins}-${f.losses}" }
+                        .map { (_, f) -> f to "${f.wins}-${f.losses}" },
+                    onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "👴 Oldest Active Boxer",
@@ -472,7 +488,8 @@ fun RankingsScreen(
                         .take(5)
                         .map { (_, f) ->
                             f to "Age ${world.year - f.birthYear}"
-                        }
+                        },
+                    onOpenFighter = onOpenFighter
                 )
             }
 
@@ -486,6 +503,7 @@ fun RankingsScreen(
                     if (holder != null) {
                         val (index, fighter) = holder
                         Card(
+                            onClick = { onOpenFighter(fighter.name) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = NavySurface)
                         ) {

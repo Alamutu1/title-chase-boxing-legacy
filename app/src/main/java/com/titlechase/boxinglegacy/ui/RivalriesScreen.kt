@@ -2,6 +2,7 @@ package com.titlechase.boxinglegacy.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ fun RivalriesScreen(
     career: CareerState,
     world: WorldState,
     onCallOut: () -> Unit,
+    onOpenFighter: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val settled = career.rivalries.count { it.fights > 0 && it.badBlood == 0 }
@@ -139,7 +141,12 @@ fun RivalriesScreen(
             )
         }
         for (rivalry in career.rivalries.sortedByDescending { it.badBlood }) {
-            RivalCard(rivalry = rivalry, career = career, world = world)
+            RivalCard(
+                rivalry = rivalry,
+                career = career,
+                world = world,
+                onOpenFighter = onOpenFighter
+            )
             Spacer(modifier = Modifier.height(12.dp))
         }
     }
@@ -149,7 +156,8 @@ fun RivalriesScreen(
 private fun RivalCard(
     rivalry: Rivalry,
     career: CareerState,
-    world: WorldState
+    world: WorldState,
+    onOpenFighter: (String) -> Unit = {}
 ) {
     val roster = world.fighters.find { it.name == rivalry.opponentName }
     val rosterRank = world.fighters.indexOfFirst {
@@ -170,7 +178,10 @@ private fun RivalCard(
         null
     }
 
-    SectionCard(section = SectionId.FIGHT) {
+    SectionCard(
+        section = SectionId.FIGHT,
+        modifier = Modifier.clickable { onOpenFighter(rivalry.opponentName) }
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -197,6 +208,29 @@ private fun RivalCard(
                         text = record,
                         color = TextSecondary,
                         fontSize = 13.sp
+                    )
+                }
+            }
+            // v2 challenges: this rival has a challenge waiting — the
+            // card says so. No signature change: the card already
+            // reads career.challenges.
+            val hasChallenge = career.challenges.any {
+                it.challengerName == rivalry.opponentName
+            }
+            if (hasChallenge) {
+                Box(
+                    modifier = Modifier
+                        .background(
+                            Color(0xFFFF5252),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "⚔️ CHALLENGED YOU",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }

@@ -1,6 +1,9 @@
 package com.titlechase.boxinglegacy.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,6 +65,7 @@ fun PersonalNewsScreen(
     career: CareerState,
     world: WorldState,
     upcomingOpponent: String? = null,
+    onOpenFighter: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val fighter = career.fighter
@@ -281,7 +286,10 @@ fun PersonalNewsScreen(
                                 text = topRival.opponentName,
                                 color = TextPrimary,
                                 fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    onOpenFighter(topRival.opponentName)
+                                }
                             )
                         }
                         if (roster != null) {
@@ -429,7 +437,10 @@ fun PersonalNewsScreen(
                 Text(
                     text = "vs ${lastFight.opponentName} $oppRecord",
                     color = TextPrimary,
-                    fontSize = 14.sp
+                    fontSize = 14.sp,
+                    modifier = Modifier.clickable {
+                        onOpenFighter(lastFight.opponentName)
+                    }
                 )
                 val method = if (
                     lastFight.method == FightMethod.KO.name ||
@@ -797,7 +808,9 @@ private fun statusReportText(career: CareerState): String {
 @Composable
 fun BoxingNewsScreen(
     world: WorldState,
+    playerName: String? = null,
     onAwards: () -> Unit,
+    onOpenFighter: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     ScreenScaffold(section = SectionId.NEWS, onBack = onBack) {
@@ -887,6 +900,12 @@ fun BoxingNewsScreen(
                             text = item.body,
                             color = TextSecondary,
                             fontSize = 14.sp
+                        )
+                        // Name chips: every roster fighter named in
+                        // the article, tap to open his profile.
+                        FighterNameChips(
+                            names = fightersMentioned(item, world, playerName),
+                            onOpenFighter = onOpenFighter
                         )
                     }
                 }
@@ -1173,6 +1192,61 @@ private fun awardWinner(
                 )
             } else {
                 null
+            }
+        }
+    }
+}
+
+/** Roster fighters named in one news article, by full name. */
+private fun fightersMentioned(
+    item: NewsItem,
+    world: WorldState,
+    playerName: String?
+): List<String> {
+    val text = item.headline + " " + item.body
+    val found = world.fighters
+        .filter { text.contains(it.name) }
+        .map { it.name }
+    return if (playerName != null && text.contains(playerName) &&
+        playerName !in found
+    ) {
+        found + playerName
+    } else {
+        found
+    }
+}
+
+/** Tappable name chips under a news article. */
+@Composable
+private fun FighterNameChips(
+    names: List<String>,
+    onOpenFighter: (String) -> Unit
+) {
+    if (names.isEmpty()) return
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        for (name in names) {
+            Box(
+                modifier = Modifier
+                    .clickable { onOpenFighter(name) }
+                    .border(
+                        1.dp,
+                        Color(0xFF4FC3F7),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = name,
+                    color = Color(0xFF4FC3F7),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

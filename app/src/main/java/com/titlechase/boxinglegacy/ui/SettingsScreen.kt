@@ -60,14 +60,19 @@ fun SettingsScreen(
     onExportSave: () -> Unit,
     onImportSave: () -> Unit,
     saveNotice: String?,
+    onReplayTutorial: () -> Unit = {},
     onBack: () -> Unit
 ) {
     // Sound volume lives in GameSettings, like the music volume, and
     // this screen reads it directly — no new parameter, so the screen
-    // keeps the signature its caller already uses.
+    // keeps the signature its caller already uses. Haptics reads the
+    // same way.
     val context = LocalContext.current
     var soundVolumePct by remember {
         mutableStateOf(GameSettings.soundVolumePct(context))
+    }
+    var hapticsEnabled by remember {
+        mutableStateOf(GameSettings.isHapticsEnabled(context))
     }
     ScreenScaffold(section = SectionId.DASHBOARD, onBack = onBack) {
         SectionHeader(section = SectionId.DASHBOARD, title = "Settings")
@@ -253,6 +258,90 @@ fun SettingsScreen(
                     "music off.",
                 color = TextSecondary,
                 fontSize = 12.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Vibration (haptics)",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+                Button(
+                    onClick = {
+                        hapticsEnabled = !hapticsEnabled
+                        GameSettings.setHapticsEnabled(
+                            context, hapticsEnabled
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (hapticsEnabled) {
+                            Color(0xFF2ECC71)
+                        } else {
+                            NavySurface
+                        },
+                        contentColor = if (hapticsEnabled) {
+                            Color.Black
+                        } else {
+                            TextPrimary
+                        }
+                    ),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Text(
+                        text = if (hapticsEnabled) "On" else "Off",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Your phone buzzes when a big punch lands, on " +
+                    "a knockdown, on a knockout, and at the bell. " +
+                    "Off means silence — and it stays off if your " +
+                    "phone has vibration off.",
+                color = TextSecondary,
+                fontSize = 12.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        SectionCard(section = SectionId.DASHBOARD) {
+            Text(
+                text = "📖 Tutorial",
+                color = Gold,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onReplayTutorial,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NavySurface,
+                    contentColor = TextPrimary
+                ),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "📖  REPLAY THE TUTORIAL",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "The six-card guide from your first launch — " +
+                    "dashboard, arranging a fight, training, fighting, " +
+                    "climbing, and money.",
+                color = TextSecondary,
+                fontSize = 13.sp
             )
         }
 

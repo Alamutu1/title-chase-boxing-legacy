@@ -75,6 +75,49 @@ fun MonthSummaryScreen(summary: MonthSummary, onContinue: () -> Unit) {
                     fontSize = 16.sp
                 )
 
+                // v2 accurate money: every dollar in and out this
+                // month, with the running month total alongside —
+                // the total starts at $0 and must end on the Money
+                // line above.
+                if (summary.moneyLines.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    SectionTitle(text = "Money breakdown")
+                    Spacer(modifier = Modifier.height(4.dp))
+                    var running = 0L
+                    for (line in summary.moneyLines) {
+                        running += line.amount
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = line.label,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = (if (line.amount >= 0) "+" else "-") +
+                                    "$${kotlin.math.abs(line.amount)}",
+                                color = if (line.amount >= 0) {
+                                    Color(0xFF66BB6A)
+                                } else {
+                                    Color(0xFFFF8A65)
+                                },
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = (if (running >= 0) "+" else "-") +
+                                    "$${kotlin.math.abs(running)}",
+                                color = Color.White,
+                                fontSize = 14.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 val conditionText = if (summary.conditionChange == 0) {
