@@ -22,6 +22,7 @@ import com.titlechase.boxinglegacy.model.ImpromptuChoice
 import com.titlechase.boxinglegacy.model.ImpromptuScenario
 import com.titlechase.boxinglegacy.model.PressChoice
 import com.titlechase.boxinglegacy.ui.theme.Gold
+import com.titlechase.boxinglegacy.ui.theme.ScreenHint
 import com.titlechase.boxinglegacy.ui.theme.SectionHeader
 import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
@@ -51,6 +52,10 @@ fun ImpromptuInterviewScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         SectionHeader(section = SectionId.NEWS, title = "A Reporter Catches You")
+        ScreenHint(
+            text = "Pick the answer that sounds like you, and check " +
+                "what each one brings before you say it."
+        )
         Text(
             text = scenario.moment.displayName,
             color = TextSecondary,
@@ -100,6 +105,10 @@ fun PressConferenceScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         SectionHeader(section = SectionId.FIGHT, title = "Press Conference")
+        ScreenHint(
+            text = "Choose your words to build hype: more hype means " +
+                "a bigger purse."
+        )
         Text(
             text = "You and $opponentName face the press before the big " +
                 "fight. Hype grows the purse: every 10 hype adds 5% to " +
