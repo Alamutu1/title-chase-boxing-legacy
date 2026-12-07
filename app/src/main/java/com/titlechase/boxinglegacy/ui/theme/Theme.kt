@@ -511,6 +511,34 @@ fun SectionHeader(section: SectionId, title: String, modifier: Modifier = Modifi
 }
 
 /**
+ * Item 43 (v2.1): a one-line "what to do here" hint bar, shown at the
+ * top of a screen so the player always knows what the screen is for.
+ * A compact gold-tinted bar with a light-bulb glyph and one short
+ * line of plain text. Screens pass their hint through
+ * [ScreenScaffold]'s `hint` parameter, or call this directly when
+ * they do not use the scaffold.
+ */
+@Composable
+fun ScreenHint(text: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Gold.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = "💡", fontSize = 15.sp)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = text,
+            color = TextPrimary,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/**
  * Standing UX rule: the BACK button is FIXED at the bottom of every
  * screen, outside the scroll area, so the player can tap it at any
  * time without scrolling to the end. Screens put their scrollable
@@ -523,6 +551,7 @@ fun ScreenScaffold(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     backText: String = "← BACK",
+    hint: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
@@ -534,9 +563,14 @@ fun ScreenScaffold(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            content = content
-        )
+                .padding(16.dp)
+        ) {
+            if (hint != null) {
+                ScreenHint(text = hint)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+            content()
+        }
         Button(
             onClick = onBack,
             modifier = Modifier
