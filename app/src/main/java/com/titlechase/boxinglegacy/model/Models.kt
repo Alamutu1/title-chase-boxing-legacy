@@ -330,7 +330,19 @@ data class CareerState(
      * trainer starts with this false; firing resets it. */
     val trainerBondCutUsed: Boolean = false,
     /** Milestone 6 (v2): first belt won with the current trainer. */
-    val firstTitleWithTrainer: Boolean = false
+    val firstTitleWithTrainer: Boolean = false,
+    /** v2.1: the most recent annual award the player won
+     * ("Fighter of the Year (1961)"), or null when none. The
+     * dashboard renders the banner from this and clears it. */
+    val latestAward: String? = null,
+    /** v2.1: record-book labels the player has newly reached #1 in
+     * ("Most career wins"). The dashboard celebrates each once,
+     * then clears the list. */
+    val newRecords: List<String> = emptyList(),
+    /** v2.1: belts left vacant (stripped for an unanswered
+     * mandatory). A top-10 player can fight for one against the
+     * highest-ranked available contender. */
+    val vacantBelts: List<BeltOrg> = emptyList()
 )
 
 fun newCareer(fighter: Fighter, difficulty: Difficulty): CareerState {
