@@ -4,6 +4,29 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Release signing: read from local.properties (gitignored) or the
+// environment, and ONLY applied when all four values exist, so a
+// build without them still succeeds (debug). Keys:
+//   release.keystore.path / KEYSTORE_PATH  (e.g. keystore/title-chase-release.jks)
+//   release.keystore.alias / KEYSTORE_ALIAS
+//   release.keystore.storePassword / KEYSTORE_PASSWORD
+//   release.keystore.keyPassword / KEY_PASSWORD
+// Passwords never live in this file or in the repo.
+val keystoreProps = java.util.Properties()
+val localPropsFile = rootProject.file("local.properties")
+if (localPropsFile.exists()) {
+    localPropsFile.inputStream().use { keystoreProps.load(it) }
+}
+fun releaseProp(propName: String, envName: String): String? =
+    keystoreProps.getProperty(propName) ?: System.getenv(envName)
+val releaseKeystoreFile =
+    releaseProp("release.keystore.path", "KEYSTORE_PATH")
+        ?.let { rootProject.file(it) }
+val hasReleaseSigning = releaseKeystoreFile?.exists() == true &&
+    releaseProp("release.keystore.alias", "KEYSTORE_ALIAS") != null &&
+    releaseProp("release.keystore.storePassword", "KEYSTORE_PASSWORD") != null &&
+    releaseProp("release.keystore.keyPassword", "KEY_PASSWORD") != null
+
 android {
     namespace = "com.titlechase.boxinglegacy"
     compileSdk = 34
@@ -16,13 +39,31 @@ android {
         versionName = "0.7.0"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword =
+                    releaseProp("release.keystore.storePassword", "KEYSTORE_PASSWORD")
+                keyAlias =
+                    releaseProp("release.keystore.alias", "KEYSTORE_ALIAS")
+                keyPassword =
+                    releaseProp("release.keystore.keyPassword", "KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
