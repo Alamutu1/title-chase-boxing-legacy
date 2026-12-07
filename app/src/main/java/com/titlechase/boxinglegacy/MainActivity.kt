@@ -36,6 +36,7 @@ import com.titlechase.boxinglegacy.ui.ArrangeFightScreen
 import com.titlechase.boxinglegacy.ui.AwardsScreen
 import com.titlechase.boxinglegacy.ui.BoxingNewsScreen
 import com.titlechase.boxinglegacy.ui.CareerScreen
+import com.titlechase.boxinglegacy.ui.ChallengesScreen
 import com.titlechase.boxinglegacy.ui.CompetitionsScreen
 import com.titlechase.boxinglegacy.ui.CornerScreen
 import com.titlechase.boxinglegacy.ui.CreationScreen
@@ -43,6 +44,7 @@ import com.titlechase.boxinglegacy.ui.DashboardScreen
 import com.titlechase.boxinglegacy.ui.DynastyScreen
 import com.titlechase.boxinglegacy.ui.FightResultScreen
 import com.titlechase.boxinglegacy.ui.FinanceScreen
+import com.titlechase.boxinglegacy.ui.FighterProfileScreen
 import com.titlechase.boxinglegacy.ui.GoalsScreen
 import com.titlechase.boxinglegacy.ui.ImpromptuInterviewScreen
 import com.titlechase.boxinglegacy.ui.InterviewScreen
@@ -66,9 +68,14 @@ import com.titlechase.boxinglegacy.ui.StartChoicesScreen
 import com.titlechase.boxinglegacy.ui.StoryIntroScreen
 import com.titlechase.boxinglegacy.ui.StrategyScreen
 import com.titlechase.boxinglegacy.ui.TimelineScreen
+import com.titlechase.boxinglegacy.model.ScheduledFight
+import com.titlechase.boxinglegacy.ui.FightDetailScreen
+import com.titlechase.boxinglegacy.ui.ScoutingScreen
+import com.titlechase.boxinglegacy.ui.TutorialScreen
 import com.titlechase.boxinglegacy.ui.TrainingCampScreen
 import com.titlechase.boxinglegacy.ui.WeighInScreen
 import com.titlechase.boxinglegacy.ui.theme.TitleChaseTheme
+import com.titlechase.boxinglegacy.ui.theme.initOswaldFamily
 
 /**
  * v2 (0.7.0): splash on every launch, intro flow, music + toggle,
@@ -87,8 +94,12 @@ import com.titlechase.boxinglegacy.ui.theme.TitleChaseTheme
  */
 private sealed interface Screen {
     data object Create : Screen
+    data object Tutorial : Screen
+    data class FightDetail(val fight: ScheduledFight) : Screen
+    data class Scouting(val fight: ScheduledFight) : Screen
     data object Dashboard : Screen
     data object Rankings : Screen
+    data class FighterProfile(val fighterName: String) : Screen
     data object Career : Screen
     data object PersonalNews : Screen
     data object BoxingNews : Screen
@@ -106,6 +117,7 @@ private sealed interface Screen {
     data class ImpromptuInterview(val scenario: ImpromptuScenario) : Screen
     data object PressConference : Screen
     data object Competitions : Screen
+    data object Challenges : Screen
     data object Dynasty : Screen
     data object Saves : Screen
     data object Amateur : Screen
@@ -122,13 +134,16 @@ private sealed interface Screen {
 }
 
 /** Where the player is in the launch flow, before the main screens. */
-private enum class LaunchStage { SPLASH, STORY, CHOICES, MAIN }
+private enum class LaunchStage { SPLASH, STORY, TUTORIAL, CHOICES, MAIN }
 
 class MainActivity : ComponentActivity() {
     private val gameViewModel: GameViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Resolve Oswald before any composition (falls back to the
+        // system sans if the font files are not in the build yet).
+        initOswaldFamily(this)
         gameViewModel.attach(this)
         // The theme loop starts here, quietly, and swells as the
         // splash name appears. It keeps playing through every tap.
@@ -255,6 +270,24 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                     onToggleMusic = toggleMusic,
                     onStart = {
                         GameSettings.setIntroSeen(context)
+                        // Quick tutorial: after the story intro, before
+                        // boxer creation. Once only.
+                        launchStage = if (GameSettings.hasSeenTutorial(context)) {
+                            LaunchStage.MAIN
+                        } else {
+                            LaunchStage.TUTORIAL
+                        }
+                    }
+                )
+            }
+            LaunchStage.TUTORIAL -> {
+                TutorialScreen(
+                    onSkip = {
+                        GameSettings.setTutorialSeen(context)
+                        launchStage = LaunchStage.MAIN
+                    },
+                    onDone = {
+                        GameSettings.setTutorialSeen(context)
                         launchStage = LaunchStage.MAIN
                     }
                 )
@@ -337,6 +370,24 @@ private fun MainScreens(
 ) {
     val context = LocalContext.current
     val currentCareer = career
+    // Fighter profile: opened from any tappable fighter name.
+    // profileReturn remembers where the tap came from, so Back
+    // goes back there instead of always to the Dashboard.
+    var profileReturn by remember { mutableStateOf<Screen>(Screen.Dashboard) }
+    val openFighterProfile: (String) -> Unit = { name ->
+        profileReturn = screen
+        onScreenChange(Screen.FighterProfile(name))
+    }
+    var showTutorial by remember { mutableStateOf(false) }
+    // Tutorial replay from Settings: covers the whole screen until
+    // the player skips it or finishes it.
+    if (showTutorial) {
+        TutorialScreen(
+            onSkip = { showTutorial = false },
+            onDone = { showTutorial = false }
+        )
+        return
+    }
     when {
         // Saves is reachable with no career in memory: a returning
         // player with a save is never forced to create a new career.
@@ -374,6 +425,10 @@ private fun MainScreens(
                 onCareerCreated = { fighter, difficulty ->
                     viewModel.createCareer(fighter, difficulty)
                     onScreenChange(Screen.Dashboard)
+                },
+                onQuickStartCreated = { fighter, difficulty ->
+                    viewModel.createCareer(fighter, difficulty)
+                    onScreenChange(Screen.ArrangeFight)
                 }
             )
         }
@@ -390,25 +445,80 @@ private fun MainScreens(
                 world = world,
                 playerName = currentCareer.fighter.name,
                 playerRank = currentCareer.rank,
+                onOpenFighter = openFighterProfile,
                 onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.FighterProfile -> {
+            val profileName = (screen as Screen.FighterProfile).fighterName
+            FighterProfileScreen(
+                career = currentCareer,
+                world = world,
+                fighterName = profileName,
+                // Last 5 from the world fight log (living world): the
+                // log stores one entry per bout, winner first, so a
+                // bout where he is the loser reads as a loss for him.
+                recentBouts = world.fightLog
+                    .filter {
+                        it.fighterName == profileName ||
+                            it.opponentName == profileName
+                    }
+                    .take(5)
+                    .map { entry ->
+                        val won = entry.fighterName == profileName
+                        com.titlechase.boxinglegacy.model.FightRecord(
+                            opponentName = if (won) {
+                                entry.opponentName
+                            } else {
+                                entry.fighterName
+                            },
+                            result = if (won) "W" else "L",
+                            method = if (entry.method == "decision") {
+                                "UD"
+                            } else {
+                                entry.method
+                            },
+                            round = entry.round,
+                            month = entry.month,
+                            year = entry.year
+                        )
+                    },
+                onOpenFighter = openFighterProfile,
+                onBack = { onScreenChange(profileReturn) }
             )
         }
         screen is Screen.Career -> {
             CareerScreen(
                 career = currentCareer,
                 world = world,
-                upcomingOpponent = fightSession?.opponent?.name,
+                onOpenFighter = openFighterProfile,
                 onRetire = { onScreenChange(Screen.Dynasty) },
                 onRetireAndCreateNew = {
                     viewModel.retireToDynasty(PostCareerMode.SON)
                     onScreenChange(Screen.Dashboard)
                 },
+                onCallOffFight = { viewModel.callOffFight(it) },
                 onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.Competitions -> {
             CompetitionsScreen(
                 career = currentCareer,
+                world = world,
+                onBack = { onScreenChange(Screen.Dashboard) },
+                onEnterCup = { viewModel.enterCup() },
+                onAcceptTournament = { viewModel.acceptTournamentInvite() },
+                onDeclineTournament = { viewModel.declineTournamentInvite() },
+                onAcceptNations = { viewModel.acceptNationsCallUp() },
+                onDeclineNations = { viewModel.declineNationsCallUp() }
+            )
+        }
+        screen is Screen.Challenges -> {
+            ChallengesScreen(
+                career = currentCareer,
+                onAccept = { viewModel.acceptChallenge(it) },
+                onDecline = { viewModel.declineChallenge(it) },
+                onNegotiate = { viewModel.negotiateChallenge(it) },
                 onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
@@ -460,16 +570,24 @@ private fun MainScreens(
             )
         }
         screen is Screen.PersonalNews -> {
+            // v2 scheduling: the next fight is the next booked one,
+            // with its date and venue — not the live session.
+            val nextFight = viewModel.nextScheduledFight()
             PersonalNewsScreen(
                 career = currentCareer,
                 world = world,
-                upcomingOpponent = fightSession?.opponent?.name,
+                upcomingOpponent = nextFight?.let {
+                    "${it.opponentName} · ${it.dateLine()}"
+                } ?: fightSession?.opponent?.name,
+                onOpenFighter = openFighterProfile,
                 onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.BoxingNews -> {
             BoxingNewsScreen(
                 world = world,
+                playerName = currentCareer.fighter.name,
+                onOpenFighter = openFighterProfile,
                 onAwards = { onScreenChange(Screen.Awards) },
                 onBack = { onScreenChange(Screen.Dashboard) }
             )
@@ -485,6 +603,7 @@ private fun MainScreens(
             SocialFeedScreen(
                 career = currentCareer,
                 world = world,
+                onOpenFighter = openFighterProfile,
                 onReply = { id, reply ->
                     viewModel.applyFeedReply(id, reply)
                 },
@@ -544,6 +663,7 @@ private fun MainScreens(
                 },
                 onImportSave = onImportSave,
                 saveNotice = saveNotice,
+                onReplayTutorial = { showTutorial = true },
                 onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
@@ -563,15 +683,22 @@ private fun MainScreens(
             )
         }
         screen is Screen.TrainingCamp -> {
+            // v2 scheduling: the camp prepares for the next booked
+            // fight — its style for the sparring bonus, its name for
+            // the diary. Falls back to the live session in fight week.
+            val nextFight = viewModel.nextScheduledFight()
             TrainingCampScreen(
                 career = currentCareer,
-                opponentStyle = fightSession?.opponent?.style,
+                opponentStyle = nextFight?.opponentStyle
+                    ?: fightSession?.opponent?.style,
                 onRunCamp = { focus, length, sparring, drillScore ->
                     viewModel.runTrainingCamp(
                         focus, length, sparring, drillScore
                     )
                 },
-                onBack = { onScreenChange(Screen.Dashboard) }
+                onBack = { onScreenChange(Screen.Dashboard) },
+                opponentName = nextFight?.opponentName
+                    ?: fightSession?.opponent?.name
             )
         }
         screen is Screen.Finance -> {
@@ -583,6 +710,7 @@ private fun MainScreens(
                 availableSponsors = viewModel.availableSponsors(),
                 onHireTrainer = { trainer -> viewModel.hireTrainer(trainer) },
                 onFireTrainer = { viewModel.fireTrainer() },
+                onHireManager = { name -> viewModel.hireManager(name) },
                 onHireCutman = { level -> viewModel.hireCutman(level) },
                 onHireDoctor = { level -> viewModel.hireDoctor(level) },
                 onBuyGym = { level -> viewModel.buyGym(level) },
@@ -615,6 +743,7 @@ private fun MainScreens(
                 career = currentCareer,
                 world = world,
                 onCallOut = { onScreenChange(Screen.ArrangeFight) },
+                onOpenFighter = openFighterProfile,
                 onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
@@ -631,19 +760,37 @@ private fun MainScreens(
             )
         }
         screen is Screen.PressConference -> {
+            // v2 scheduling: the press conference happens in the gap
+            // before the fight, on the next booked fight — not on
+            // fight night. It works off the booking, no session yet.
+            val nextFight = viewModel.nextScheduledFight()
             val session = fightSession
-            if (session == null) {
-                onScreenChange(Screen.Dashboard)
-            } else {
-                PressConferenceScreen(
-                    opponentName = session.opponent.name,
-                    currentHype = session.hype,
-                    onChoice = { choice ->
-                        viewModel.applyPress(choice)
-                        onScreenChange(Screen.WeighIn)
-                    },
-                    onSkip = { onScreenChange(Screen.WeighIn) }
-                )
+            when {
+                nextFight != null -> {
+                    PressConferenceScreen(
+                        opponentName = nextFight.opponentName,
+                        currentHype = nextFight.hype,
+                        onChoice = { choice ->
+                            viewModel.applyPress(choice)
+                            onScreenChange(Screen.Dashboard)
+                        },
+                        onSkip = { onScreenChange(Screen.Dashboard) }
+                    )
+                }
+                session != null -> {
+                    PressConferenceScreen(
+                        opponentName = session.opponent.name,
+                        currentHype = session.hype,
+                        onChoice = { choice ->
+                            viewModel.applyPress(choice)
+                            onScreenChange(Screen.WeighIn)
+                        },
+                        onSkip = { onScreenChange(Screen.WeighIn) }
+                    )
+                }
+                else -> {
+                    onScreenChange(Screen.Dashboard)
+                }
             }
         }
         screen is Screen.ArrangeFight -> {
@@ -655,16 +802,68 @@ private fun MainScreens(
                 badBloodOf = { name -> viewModel.badBloodWith(name) },
                 onAgree = { opponent ->
                     viewModel.scheduleFight(opponent)
+                    // v2 scheduling: the fight is booked for a future
+                    // date, not fought today. The press conference —
+                    // if the fight is big enough — happens now, in
+                    // the gap. Otherwise straight to the dashboard,
+                    // where the booked fight waits with its countdown.
                     onScreenChange(
                         if (viewModel.pressConferenceAvailable()) {
                             Screen.PressConference
                         } else {
-                            Screen.WeighIn
+                            Screen.Dashboard
                         }
                     )
                 },
                 onBack = { onScreenChange(Screen.Dashboard) }
             )
+        }
+        screen is Screen.FightDetail -> {
+            val fight = (screen as Screen.FightDetail).fight
+            val opponent = viewModel.opponentForScheduled(fight)
+            if (opponent == null) {
+                onScreenChange(Screen.Dashboard)
+            } else {
+                FightDetailScreen(
+                    career = currentCareer,
+                    fight = fight,
+                    opponent = opponent,
+                    badBlood = viewModel.badBloodWith(fight.opponentName),
+                    onScouting = {
+                        onScreenChange(Screen.Scouting(fight))
+                    },
+                    onSimulate = {
+                        val outcome = viewModel.simulateFight(fight)
+                        if (outcome != null) {
+                            onScreenChange(Screen.FightResult)
+                        } else {
+                            onScreenChange(Screen.Dashboard)
+                        }
+                    },
+                    onFightWeek = {
+                        if (viewModel.startDueFight()) {
+                            onScreenChange(Screen.WeighIn)
+                        }
+                    },
+                    onBack = { onScreenChange(Screen.Dashboard) }
+                )
+            }
+        }
+        screen is Screen.Scouting -> {
+            val fight = (screen as Screen.Scouting).fight
+            val opponent = viewModel.opponentForScheduled(fight)
+            if (opponent == null) {
+                onScreenChange(Screen.Dashboard)
+            } else {
+                ScoutingScreen(
+                    career = currentCareer,
+                    world = world,
+                    fight = fight,
+                    opponent = opponent,
+                    badBlood = viewModel.badBloodWith(fight.opponentName),
+                    onBack = { onScreenChange(Screen.FightDetail(fight)) }
+                )
+            }
         }
         screen is Screen.WeighIn -> {
             val session = fightSession
@@ -752,6 +951,13 @@ private fun MainScreens(
                             viewModel.clearFight()
                             onScreenChange(Screen.Dashboard)
                         }
+                    },
+                    onRematch = {
+                        // Robbery rematch: heat rises, the opponent is
+                        // pre-selected, and Arrange Fight opens on him.
+                        viewModel.demandRematch(session.opponent.name)
+                        viewModel.clearFight()
+                        onScreenChange(Screen.ArrangeFight)
                     }
                 )
             }
@@ -813,6 +1019,7 @@ private fun MainScreens(
                             MenuDestination.TRAINING_CAMP -> Screen.TrainingCamp
                             MenuDestination.SAVE_LOAD -> Screen.Saves
                             MenuDestination.COMPETITIONS -> Screen.Competitions
+                            MenuDestination.CHALLENGES -> Screen.Challenges
                             MenuDestination.DYNASTY -> Screen.Dynasty
                             MenuDestination.AMATEUR -> Screen.Amateur
                             MenuDestination.RING_WALK -> Screen.RingWalk
@@ -834,7 +1041,21 @@ private fun MainScreens(
                 onToggleMusic = onToggleMusic,
                 onOpenSettings = { onScreenChange(Screen.Settings) },
                 saveNotice = saveNotice,
-                onClearSaveNotice = { viewModel.clearSaveNotice() }
+                onClearSaveNotice = { viewModel.clearSaveNotice() },
+                // v2 scheduling: fight week starts the weigh-in; the
+                // press conference happens in the gap before it.
+                onFightWeek = {
+                    if (viewModel.startDueFight()) {
+                        onScreenChange(Screen.WeighIn)
+                    }
+                },
+                onPressConference = { onScreenChange(Screen.PressConference) },
+                onFightDetail = {
+                    viewModel.nextScheduledFight()?.let { fight ->
+                        onScreenChange(Screen.FightDetail(fight))
+                    }
+                },
+                pressConferenceAvailable = viewModel.pressConferenceAvailable()
             )
         }
     }
