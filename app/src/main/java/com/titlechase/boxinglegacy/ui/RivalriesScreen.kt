@@ -58,7 +58,12 @@ fun RivalriesScreen(
 ) {
     val settled = career.rivalries.count { it.fights > 0 && it.badBlood == 0 }
 
-    ScreenScaffold(section = SectionId.FIGHT, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.FIGHT,
+        onBack = onBack,
+        hint = "Call out a champion once a month, or settle an old " +
+            "score with a rival you already know."
+    ) {
         SectionHeader(section = SectionId.FIGHT, title = "Rivalries")
 
         Spacer(modifier = Modifier.height(16.dp))
