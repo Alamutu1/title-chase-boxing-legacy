@@ -161,7 +161,12 @@ fun FinanceScreen(
     val monthlyNet = monthlyIncome - monthlyOut
     val grade = moneyGrade(career, buzz, monthlyIncome, monthlyOut)
 
-    ScreenScaffold(section = SectionId.FINANCE, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.FINANCE,
+        onBack = onBack,
+        hint = "Look at what comes in and goes out each month, then " +
+            "spend only where it earns its keep."
+    ) {
         SectionHeader(section = SectionId.FINANCE, title = "Finance")
 
         Spacer(modifier = Modifier.height(16.dp))
