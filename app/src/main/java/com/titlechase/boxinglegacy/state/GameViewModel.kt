@@ -21,6 +21,7 @@ import com.titlechase.boxinglegacy.model.CornerChoice
 import com.titlechase.boxinglegacy.model.Challenge
 import com.titlechase.boxinglegacy.model.ChallengeKind
 import com.titlechase.boxinglegacy.model.CupStage
+import com.titlechase.boxinglegacy.model.CupState
 import com.titlechase.boxinglegacy.model.Difficulty
 import com.titlechase.boxinglegacy.model.DynastyState
 import com.titlechase.boxinglegacy.model.EntranceMusic
@@ -49,6 +50,7 @@ import com.titlechase.boxinglegacy.model.MoneyEntry
 import com.titlechase.boxinglegacy.model.MoneyLine
 import com.titlechase.boxinglegacy.model.MonthSummary
 import com.titlechase.boxinglegacy.model.NationsStage
+import com.titlechase.boxinglegacy.model.NationsState
 import com.titlechase.boxinglegacy.model.NewsItem
 import com.titlechase.boxinglegacy.model.NewsKind
 import com.titlechase.boxinglegacy.model.Opponent
@@ -69,6 +71,7 @@ import com.titlechase.boxinglegacy.model.StaffLevel
 import com.titlechase.boxinglegacy.model.Style
 import com.titlechase.boxinglegacy.model.TRAINER_POOL
 import com.titlechase.boxinglegacy.model.TournamentStage
+import com.titlechase.boxinglegacy.model.TournamentState
 import com.titlechase.boxinglegacy.model.Trainer
 import com.titlechase.boxinglegacy.model.TrainerPersonality
 import com.titlechase.boxinglegacy.model.TrainerSpecialty
@@ -933,7 +936,7 @@ class GameViewModel : ViewModel() {
             TournamentStage.INVITED
         ) return
         _career.value = career.copy(
-            competitions = career.competitions.tournament.copy(
+            competitions = career.competitions.copy(
                 tournament = career.competitions.tournament.copy(
                     stage = TournamentStage.NOT_ENTERED,
                     note = "Turned the invite down — no cost, no " +
@@ -2106,7 +2109,8 @@ class GameViewModel : ViewModel() {
                     body = "${opponent.name} has started camp ahead of " +
                         "his ${monthName(fightMonth)} $fightYear date " +
                         "with ${career.fighter.name} at $venue. " +
-                        "\"I will be ready,\" he says."
+                        "\"I will be ready,\" he says.",
+                    kind = NewsKind.GENERAL
                 )
             ) + world.news
         )
