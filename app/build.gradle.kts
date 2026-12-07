@@ -36,13 +36,6 @@ android {
         compose = true
     }
 
-    // Rename the debug APK so the downloaded file shows the game name
-    // instead of Gradle's default "app-debug.apk".
-    applicationVariants.all {
-        outputs.all {
-            outputFileName = "Title-Chase-Boxing-Legacy.apk"
-        }
-    }
 }
 
 dependencies {
