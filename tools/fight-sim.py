@@ -4,6 +4,8 @@
 Mirrors the Kotlin formulas (hit chance, damage, chin factor, traits,
 3-KD TKO, cut, between-round recovery) so knockdown and injury rates can
 be measured BEFORE and AFTER the v2 tuning without running the app.
+v2.1: also mirrors Power-scaled damage, the Durability defence factor,
+the clinch exchange, and the Slow Starter hit-chance penalty.
 
 Archetypes x NORMAL difficulty, 10 rounds, NATURAL strategy.
 Run: python3 tools/fight-sim.py
@@ -76,6 +78,22 @@ def kd_chance_new(is_big, punch_mult, power, killer, chin, dur, health, traits):
     if "IRON_CHIN" in traits:
         c *= 0.5
     return max(0.002, min(0.20, c))
+
+
+CLINCH_CHANCE = 0.12
+CLINCH_DAMAGE_MULT = 0.85
+
+
+def power_factor(power):
+    """v2.1 mirror of FightSim.kt powerDamageFactor: Power 50 is neutral
+    (x1.0), 99 hits at x1.245, 1 at x0.755 — clamped 0.75..1.25."""
+    return max(0.75, min(1.25, 0.75 + power / 200.0))
+
+
+def durability_factor(durability):
+    """v2.1 mirror of FightSim.kt durabilityFactor: a durable man absorbs
+    punishment — damage he takes is reduced by up to 25%."""
+    return max(0.75, min(1.0, 1.0 - durability / 400.0))
 
 
 def score_round_new(p_dmg, o_dmg, p_kds, o_kds, ph, oh, p_stam, o_stam, rng):
@@ -200,9 +218,21 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
         p_dmg = o_dmg = 0
         p_hurt_shown = o_hurt_shown = False
         for _ in range(EXCHANGES):
+            # ---- clinch (v2.1): 12% per exchange, higher Clinch controls ----
+            clinch_ctrl = 0  # 1 = player controls, -1 = opponent controls
+            if rng.random() < CLINCH_CHANCE:
+                diff = pa["clinch"] - oa["clinch"]
+                if diff > 0:
+                    clinch_ctrl = 1
+                    o_stam = max(5, o_stam - (2 + diff // 25))
+                elif diff < 0:
+                    clinch_ctrl = -1
+                    p_stam = max(5, p_stam - (2 + (-diff) // 25))
             # ---- player attacks ----
             hc = (0.45 + (pa["accuracy"] + pa["speed"] - oa["defence"]
                           - oa["speed"]) * 0.004 - 0.03)  # slugger evasion approx
+            if rnd == 1 and "SLOW_STARTER" in p_traits:
+                hc -= 0.05
             if ev["p_swell"]:
                 hc -= 0.03
             hc = max(0.15, min(0.85, hc))
@@ -211,9 +241,13 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
             if rng.random() < hc:
                 big = rng.random() < 0.16
                 base = rng.randint(10, 16) if big else rng.randint(3, 8)
-                dmg = max(1, round(base * 1.0))
+                dmg = max(1, round(base * power_factor(pa["power"])))
                 chin_f = max(0.55, min(1.0, 1.0 - oa["chin"] / 220.0))
-                dealt = max(1, round(dmg * chin_f))
+                def_f = max(0.50, min(1.0,
+                               chin_f * durability_factor(oa["durability"])))
+                dealt = max(1, round(dmg * def_f))
+                if clinch_ctrl < 0:
+                    dealt = max(1, round(dealt * CLINCH_DAMAGE_MULT))
                 if ev["o_cut"]:
                     dealt = max(1, round(dealt * 1.1))
                 oh -= dealt
@@ -274,6 +308,8 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                     ev["rounds"] = rnd
                     return finish_lingering(ev, rng)
             # ---- opponent attacks ----
+            # (No Slow Starter term: opponents carry no such trait in the
+            # Kotlin engine; only the player's own trait slows the player.)
             hc = (0.45 + (oa["accuracy"] + oa["speed"] - pa["defence"]
                           - pa["speed"]) * 0.004)
             if ev["o_swell"]:
@@ -282,9 +318,13 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
             if rng.random() < hc:
                 big = rng.random() < 0.14
                 base = rng.randint(9, 15) if big else rng.randint(3, 8)
-                dmg = max(1, round(base * 1.0))
+                dmg = max(1, round(base * power_factor(oa["power"])))
                 chin_f = max(0.55, min(1.0, 1.0 - pa["chin"] / 220.0))
-                dealt = max(1, round(dmg * chin_f))
+                def_f = max(0.50, min(1.0,
+                               chin_f * durability_factor(pa["durability"])))
+                dealt = max(1, round(dmg * def_f))
+                if clinch_ctrl > 0:
+                    dealt = max(1, round(dealt * CLINCH_DAMAGE_MULT))
                 if "IRON_CHIN" in p_traits:
                     dealt = max(1, round(dealt * 0.7))
                 if "GLASS_JAW" in p_traits:
