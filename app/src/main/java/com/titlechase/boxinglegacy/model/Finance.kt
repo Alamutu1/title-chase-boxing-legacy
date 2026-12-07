@@ -8,6 +8,23 @@ package com.titlechase.boxinglegacy.model
  * better equipment means better training gains.
  */
 
+/**
+ * v2 accurate money: one ledger line per dollar that moves. amount
+ * is positive when money comes in, negative when it goes out;
+ * balanceAfter is the cash balance right after the move. The ledger
+ * lives on the career, newest last, capped at 60 entries.
+ */
+data class MoneyEntry(
+    val month: Int,
+    val year: Int,
+    val label: String,
+    val amount: Long,
+    val balanceAfter: Long
+)
+
+/** One line of a month's money breakdown (month summary). */
+data class MoneyLine(val label: String, val amount: Long)
+
 /** A sponsor deal: monthly pay, gated on followers. */
 data class Sponsor(
     val name: String,
@@ -58,12 +75,14 @@ enum class GymLevel(
     val cost: Long,
     /** Extra points added to every camp focus gain. */
     val campBonus: Int,
+    /** v2 accurate money: monthly upkeep for the gym. */
+    val monthlyFee: Long,
     val description: String
 ) {
-    NONE("No gym", 0L, 0, "You train wherever you can."),
-    BASIC("Basic gym", 1000L, 1, "Heavy bags, a ring, and a skipping rope."),
-    PRO("Pro gym", 5000L, 2, "Full equipment, sparring partners on call."),
-    ELITE("Elite gym", 20000L, 3, "Physio room, film room, the best of everything.")
+    NONE("No gym", 0L, 0, 0L, "You train wherever you can."),
+    BASIC("Basic gym", 1000L, 1, 25L, "Heavy bags, a ring, and a skipping rope."),
+    PRO("Pro gym", 5000L, 2, 75L, "Full equipment, sparring partners on call."),
+    ELITE("Elite gym", 20000L, 3, 200L, "Physio room, film room, the best of everything.")
 }
 
 // ---------- Finance tabs: markets, business, property, luxury ----------

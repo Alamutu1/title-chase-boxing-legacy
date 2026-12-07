@@ -32,6 +32,9 @@ data class BeltHolder(val org: BeltOrg, val holderName: String)
 
 enum class TournamentStage(val displayName: String) {
     NOT_ENTERED("Not entered"),
+    /** v2 call-up: invited in April (top 8). Answer on the
+     * Competitions screen — accept to enter, decline costs nothing. */
+    INVITED("Invited"),
     GROUP("Group stage"),
     SEMI("Semi-final"),
     FINAL("Final"),
@@ -43,6 +46,9 @@ data class TournamentState(
     val year: Int = 0,
     val stage: TournamentStage = TournamentStage.NOT_ENTERED,
     val groupWins: Int = 0,
+    /** v2: group bouts fought this year (2: May and June). Win both
+     * to reach the July final. */
+    val groupBouts: Int = 0,
     val note: String = ""
 )
 
@@ -59,11 +65,17 @@ enum class CupStage(val displayName: String) {
 data class CupState(
     val year: Int = 0,
     val stage: CupStage = CupStage.NOT_ENTERED,
+    /** v2: the player entered this year's cup himself, from the
+     * Competitions screen in January. Open to anyone, any rank. */
+    val entered: Boolean = false,
     val note: String = ""
 )
 
 enum class NationsStage(val displayName: String) {
     NOT_ENTERED("Not entered"),
+    /** v2 call-up: called up in October as the best-ranked fighter
+     * from his country. Answer on the Competitions screen. */
+    CALLED_UP("Called up"),
     GROUP("Group stage"),
     FINAL("Final"),
     WON("World champions"),

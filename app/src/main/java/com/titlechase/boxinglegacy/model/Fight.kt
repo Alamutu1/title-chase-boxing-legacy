@@ -38,7 +38,7 @@ enum class FightStrategy(
     ),
     INSIDE_DEF(
         "Inside Def",
-        "Smother his work up close and stay safe.",
+        "Tie him up close and stay safe.",
         -2, 0, 6, 6
     ),
     INSIDE_OFF(
@@ -156,6 +156,65 @@ data class Opponent(
     val orgs: List<String>
 ) {
     fun recordText(): String = "$wins-$losses-$draws ($kos KOs)"
+}
+
+/**
+ * v2 scheduling: a fight arranged for a FUTURE date, never today.
+ * The fight happens when its month arrives (through Advance Month);
+ * until then the player prepares — camps, sparring, press. The
+ * month is the game's unit, so the countdown is in weeks: one month
+ * out reads "Fight in 4 weeks", two months out "Fight in 8 weeks",
+ * and the fight's own month reads "Fight week!". No weekday is
+ * shown: the game tracks months, not days, so no day is invented.
+ */
+data class ScheduledFight(
+    val opponentName: String,
+    val opponentRecord: String,
+    val opponentRank: Int,
+    val opponentStyle: Style,
+    val month: Int,
+    val year: Int,
+    val venue: String,
+    val beltsAtStake: List<String> = emptyList(),
+    /** Press-conference hype built during the gap (0-100). */
+    val hype: Int = 0,
+    val pressDone: Boolean = false,
+    /**
+     * v2 competitions: which tournament bout this is, or null for a
+     * plain arranged fight. CUP_QF/SF/FINAL, CHAMP_GROUP_1/2,
+     * CHAMP_FINAL, NATIONS_SEMI/FINAL. finishFight reads the tag off
+     * the fought bout to advance the tournament — a plain fight has
+     * no tag and advances nothing.
+     */
+    val tournamentTag: String? = null
+) {
+    fun monthKey(): Int = year * 12 + month
+    fun weeksAway(currentMonth: Int, currentYear: Int): Int =
+        ((monthKey() - (currentYear * 12 + currentMonth)) * 4)
+            .coerceAtLeast(0)
+
+    fun countdown(currentMonth: Int, currentYear: Int): String {
+        val weeks = weeksAway(currentMonth, currentYear)
+        return if (weeks == 0) "Fight week!" else "Fight in $weeks weeks"
+    }
+
+    fun dateLine(): String =
+        "${monthName(month)} $year, $venue"
+}
+
+fun monthName(month: Int): String = when (month) {
+    1 -> "January"
+    2 -> "February"
+    3 -> "March"
+    4 -> "April"
+    5 -> "May"
+    6 -> "June"
+    7 -> "July"
+    8 -> "August"
+    9 -> "September"
+    10 -> "October"
+    11 -> "November"
+    else -> "December"
 }
 
 /** Derive fight-night attributes from a roster rating, deterministically. */
@@ -307,6 +366,15 @@ data class CompuboxStats(
     val oppKnockdowns: Int = 0
 )
 
+/** One judge's card, round by round: the 10-point scores for each
+ * completed round, so the result screen can show exactly how every
+ * round was scored instead of only the totals. */
+data class JudgeCard(
+    val judgeName: String,
+    val playerScores: List<Int>,
+    val oppScores: List<Int>
+)
+
 data class FightOutcome(
     val playerWon: Boolean,
     val draw: Boolean,
@@ -325,6 +393,10 @@ data class FightOutcome(
     /** Milestone 5: the three judges' names and their scorecards. */
     val judgeNames: List<String> = emptyList(),
     val judgeScores: List<String> = emptyList(),
+    /** v2 scoring fix: every judge's card round by round. Empty for
+     * stoppages before any round was scored (never in practice —
+     * a stoppage still leaves the completed rounds' cards). */
+    val scorecards: List<JudgeCard> = emptyList(),
     /** v2: how the fight was really won and lost — knockdowns per side,
      * cuts and swelling, and the referee's count. Copied from the
      * session (via CompuboxStats) in buildOutcome; the result screen
@@ -345,7 +417,19 @@ data class FightOutcome(
      * or his own corner. */
     val oppStopped: Boolean = false,
     /** The count the last beaten count was risen at (3..9), 0 if none. */
-    val lastRiseAt: Int = 0
+    val lastRiseAt: Int = 0,
+    /** v2 accurate money: the purse split, as it was actually paid.
+     * purseGross is the purse before cuts; purseNet is what the
+     * fighter kept. The result screen shows this breakdown — never a
+     * flat percentage guessed at display time. */
+    val purseGross: Long = 0,
+    val trainerCut: Long = 0,
+    val trainerCutPct: Int = 0,
+    val managerCut: Long = 0,
+    val managerCutPct: Int = 0,
+    val promoterCut: Long = 0,
+    val promoterName: String? = null,
+    val purseNet: Long = 0
 )
 
 /**
@@ -357,7 +441,11 @@ data class FightOutcome(
 enum class FightAction {
     NONE, BELL, JAB, CROSS, HOOK, UPPERCUT, BODY_SHOT, COMBINATION,
     BLOCK, DODGE, CLINCH, COUNTER, KNOCKDOWN, KNOCKOUT, TKO, CUT, HURT,
-    FLAVOUR, COUNT
+    FLAVOUR, COUNT,
+    /** The downed man is visibly fighting to rise (stirring, one knee). */
+    RISING,
+    /** He beat the count and is back up, wobbly, referee checking him. */
+    BEAT_COUNT
 }
 
 data class CommentaryLine(
@@ -427,6 +515,11 @@ data class FightSession(
     val oppRoundsWon: Int,
     val judgePlayer: List<Int>,
     val judgeOpp: List<Int>,
+    /** v2 scoring fix: each judge's per-round scores, in order, so
+     * the result screen can show the cards round by round. One entry
+     * per completed round, appended in the round-scoring block. */
+    val judgePlayerRounds: List<List<Int>> = emptyList(),
+    val judgeOppRounds: List<List<Int>> = emptyList(),
     val stats: CompuboxStats,
     val outcome: FightOutcome?,
     val bestPunch: String,
