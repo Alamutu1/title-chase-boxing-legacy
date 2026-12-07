@@ -61,7 +61,7 @@ fun MonthSummaryScreen(summary: MonthSummary, onContinue: () -> Unit) {
             colors = CardDefaults.cardColors(containerColor = NavySurface)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                val moneyText = if (summary.moneyChange == -200) {
+                val moneyText = if (summary.moneyChange == -200L) {
                     "Living expenses: -$200"
                 } else {
                     val signed = if (summary.moneyChange >= 0) {
