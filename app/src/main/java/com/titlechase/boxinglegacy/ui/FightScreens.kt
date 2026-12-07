@@ -559,6 +559,23 @@ fun WeighInScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 12.dp, bottom = 10.dp)
                 )
+                // v2.1: telegraphed backfire — a big-hearted opponent
+                // feeds off trash talk instead of rattling.
+                if (choice == WeighInChoice.TRASH_TALK && isSelected &&
+                    opponent.attributes.heart >= 70
+                ) {
+                    Text(
+                        text = "Careful — he has a big heart " +
+                            "(${opponent.attributes.heart}). Trash talk " +
+                            "fires him up instead of rattling him.",
+                        color = Color(0xFFFF5252),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(
+                            start = 12.dp, bottom = 10.dp, end = 12.dp
+                        )
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -711,6 +728,30 @@ fun StrategyScreen(
             section = SectionId.FIGHT,
             title = "Round $round of ${session.totalRounds} Strategy"
         )
+
+        // v2.1: the weigh-in result (a trash-talk backfire and the
+        // like) carries into the corner.
+        if (session.weighInNote != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "⚖️ Weigh-in: ${session.weighInNote}",
+                color = Color(0xFFFF8A65),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        // v2.1: repeat the last round's plan with one tap, from
+        // round 2 on — the corner remembers what worked.
+        if (session.lastStrategy != null && round > 1) {
+            val last = session.lastStrategy
+            Spacer(modifier = Modifier.height(16.dp))
+            GoldButton(
+                text = "↻ Repeat last: " + last.displayName,
+                onClick = { onStrategy(last) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         if (showCoachTip) {
             Spacer(modifier = Modifier.height(16.dp))
