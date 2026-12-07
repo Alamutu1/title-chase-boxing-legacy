@@ -155,7 +155,7 @@ fun SplashScreen(
                         )
                 )
                 Image(
-                    painter = painterResource(R.mipmap.ic_launcher),
+                    painter = painterResource(R.mipmap.ic_launcher_foreground),
                     contentDescription = "Championship belt",
                     modifier = Modifier.size(180.dp)
                 )
@@ -236,7 +236,7 @@ fun StoryIntroScreen(
         ) {
             Spacer(modifier = Modifier.height(48.dp))
             Image(
-                painter = painterResource(R.mipmap.ic_launcher),
+                painter = painterResource(R.mipmap.ic_launcher_foreground),
                 contentDescription = "Championship belt",
                 modifier = Modifier.size(96.dp)
             )
@@ -345,7 +345,7 @@ fun StartChoicesScreen(
         ) {
             Spacer(modifier = Modifier.height(48.dp))
             Image(
-                painter = painterResource(R.mipmap.ic_launcher),
+                painter = painterResource(R.mipmap.ic_launcher_foreground),
                 contentDescription = "Championship belt",
                 modifier = Modifier.size(96.dp)
             )
