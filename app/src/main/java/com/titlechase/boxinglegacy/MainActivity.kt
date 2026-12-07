@@ -445,6 +445,7 @@ private fun MainScreens(
                 world = world,
                 playerName = currentCareer.fighter.name,
                 playerRank = currentCareer.rank,
+                playerFighter = currentCareer.fighter,
                 onOpenFighter = openFighterProfile,
                 onBack = { onScreenChange(Screen.Dashboard) }
             )
@@ -643,6 +644,13 @@ private fun MainScreens(
                 ),
                 onFontSizeChange = onFontSizeChange,
                 onNewFighter = {
+                    viewModel.abandonCareer()
+                    onScreenChange(Screen.Dashboard)
+                },
+                // v2.1: the settings workstream adds this parameter
+                // with a default; it starts a new career the same way
+                // the dashboard's button does.
+                onNewCareer = {
                     viewModel.abandonCareer()
                     onScreenChange(Screen.Dashboard)
                 },
@@ -908,6 +916,8 @@ private fun MainScreens(
                     session = session,
                     playerName = currentCareer.fighter.name,
                     playerStyle = currentCareer.fighter.style,
+                    onGoAllOut = { viewModel.instinctGoAllOut() },
+                    onStayPatient = { viewModel.dismissInstinctPrompt() },
                     onRoundFinished = {
                         if (session.outcome != null) {
                             viewModel.finishFight()
@@ -1037,6 +1047,11 @@ private fun MainScreens(
                     viewModel.abandonCareer()
                     onScreenChange(Screen.Dashboard)
                 },
+                // v2.1: the dashboard workstream renders the award and
+                // new-records banners from the career and clears them
+                // through these callbacks.
+                onDismissAward = { viewModel.dismissAwardBanner() },
+                onClearNewRecords = { viewModel.clearNewRecords() },
                 musicEnabled = musicEnabled,
                 onToggleMusic = onToggleMusic,
                 onOpenSettings = { onScreenChange(Screen.Settings) },
