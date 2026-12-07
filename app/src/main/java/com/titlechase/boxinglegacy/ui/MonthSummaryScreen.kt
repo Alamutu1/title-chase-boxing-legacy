@@ -1,0 +1,132 @@
+package com.titlechase.boxinglegacy.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.titlechase.boxinglegacy.model.MonthSummary
+import com.titlechase.boxinglegacy.ui.theme.Gold
+import com.titlechase.boxinglegacy.ui.theme.GoldButton
+import com.titlechase.boxinglegacy.ui.theme.NavyBackground
+import com.titlechase.boxinglegacy.ui.theme.NavySurface
+import com.titlechase.boxinglegacy.ui.theme.SectionTitle
+
+private val monthNames = listOf(
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+)
+
+/**
+ * Month summary: what changed when the month advanced — living
+ * expenses, condition, ageing, and the newest world headlines.
+ */
+@Composable
+fun MonthSummaryScreen(summary: MonthSummary, onContinue: () -> Unit) {
+    val monthName = monthNames.getOrElse(summary.month - 1) { "" }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NavyBackground)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.Top
+    ) {
+        Text(
+            text = "MONTH $monthName ${summary.year}",
+            color = Gold,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NavySurface)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                val moneyText = if (summary.moneyChange == -200) {
+                    "Living expenses: -$200"
+                } else {
+                    val signed = if (summary.moneyChange >= 0) {
+                        "+${summary.moneyChange}"
+                    } else {
+                        summary.moneyChange.toString()
+                    }
+                    "Money: $signed"
+                }
+                Text(
+                    text = moneyText,
+                    color = Color.White,
+                    fontSize = 16.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val conditionText = if (summary.conditionChange == 0) {
+                    "Condition: unchanged"
+                } else {
+                    val signed = if (summary.conditionChange > 0) {
+                        "+${summary.conditionChange}"
+                    } else {
+                        summary.conditionChange.toString()
+                    }
+                    "Condition: $signed"
+                }
+                Text(
+                    text = conditionText,
+                    color = Color.White,
+                    fontSize = 16.sp
+                )
+
+                if (summary.ageChanged) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "You turned a year older.",
+                        color = Color.White,
+                        fontSize = 16.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                SectionTitle(text = "Headlines")
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                for (headline in summary.headlines) {
+                    Text(
+                        text = "• $headline",
+                        color = Color.White,
+                        fontSize = 15.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        GoldButton(
+            text = "CONTINUE",
+            onClick = onContinue,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
