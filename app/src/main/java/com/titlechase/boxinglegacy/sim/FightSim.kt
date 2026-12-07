@@ -246,6 +246,9 @@ fun simulateRound(
         big = false
     )
 
+    val playerStyle = player.style
+    val oppStyle = session.opponent.style
+
     // Style shows in the commentary: once a round, one style line.
     if (random.nextDouble() < 0.35) {
         val text = if (random.nextBoolean()) {
@@ -278,8 +281,6 @@ fun simulateRound(
 
     val playerAttrs = player.attributes
     val oppAttrs = session.opponent.attributes
-    val playerStyle = player.style
-    val oppStyle = session.opponent.style
     val slowStart = hasTrait(player, Trait.SLOW_STARTER) && round == 1
     val ironChin = hasTrait(player, Trait.IRON_CHIN)
     val glassJaw = hasTrait(player, Trait.GLASS_JAW)
