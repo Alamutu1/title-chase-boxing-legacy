@@ -12,6 +12,7 @@ import com.titlechase.boxinglegacy.model.FightStrategy
 import com.titlechase.boxinglegacy.model.Fighter
 import com.titlechase.boxinglegacy.model.JUDGE_POOL
 import com.titlechase.boxinglegacy.model.Judge
+import com.titlechase.boxinglegacy.model.JudgeCard
 import com.titlechase.boxinglegacy.model.Opponent
 import com.titlechase.boxinglegacy.model.RoundResult
 import com.titlechase.boxinglegacy.model.StaffLevel
@@ -26,8 +27,13 @@ private const val EXCHANGES_PER_ROUND = 6
 /** Knockdowns in one round that end the fight. */
 private const val KNOCKDOWNS_FOR_TKO = 3
 
-/** Robbery chance on Hard only, and only when the player clearly won. */
-private const val HARD_ROBBERY_CHANCE = 0.08
+/** Robbery chance on any difficulty, and only in a genuinely close
+ * fight (rounds within one of each other). It never steals a fight
+ * the player clearly won — the old rule did the opposite, robbing
+ * the player only when he had clearly won, on Hard. A robbery is
+ * always labelled: the result screen, the press and the fans say
+ * so, and the player gets a rematch path. */
+private const val ROBBERY_CHANCE = 0.03
 
 /** v2 knockdown tuning (headless mirror: tools/fight-sim.py). A fall
  * costs 8 health (was 12). See knockdownChance for the per-punch roll. */
@@ -155,6 +161,22 @@ private sealed interface CountOutcome {
  * every big moment (gold when the opponent is down, red when the
  * player is down), so the 2D view, the big number and the log all
  * say the same thing at the same time.
+ *
+ * The count is not a static picture — the downed man's state is
+ * VISIBLE and changes as it climbs, driven by his real Heart:
+ * - Counts 1-3: he lies flat on the canvas, dazed.
+ * - Counts 4-7: a high-Heart man (Heart 65+) is TRYING to get up —
+ *   the log says so ("He's stirring at 4...", "He's up on one knee
+ *   at 6...") and the 2D view shows him half-raised, pushing up on
+ *   his hands. A badly hurt or low-Heart man barely moves: the log
+ *   says "He's barely moving at 5..." and he stays flat.
+ * - Counts 8-10: the moment of truth. He either RISES (wobbly, the
+ *   referee checking him) or FAILS — a man who was trying sinks
+ *   back down at 9 ("his legs won't hold him"), a man who never
+ *   tried stays flat and still. Trying and failing look different
+ *   from never trying, so the player can SEE which it is before the
+ *   count ends. Trying depends on Heart, not on the outcome: a
+ *   high-Heart man can fight to rise and still fail the count.
  */
 private fun runRefereeCount(
     lines: MutableList<CommentaryLine>,
@@ -170,25 +192,42 @@ private fun runRefereeCount(
         healthAfterFall, extraKdsThisRound
     )
     val goodForPlayer = !victimIsPlayer
+    // A man with heart fights to get up where the eye can see it;
+    // a man at zero health after the fall is out cold and cannot try.
+    val trying = healthAfterFall > 0 && victimAttrs.heart >= 65
+    fun countLine(n: Int) = CommentaryLine(
+        time = time,
+        text = if (n == 1) "The referee counts... 1..." else "$n...",
+        goodForPlayer = goodForPlayer,
+        big = true,
+        action = FightAction.COUNT
+    )
+    fun tryingLine(text: String) = CommentaryLine(
+        time = time,
+        text = text,
+        goodForPlayer = goodForPlayer,
+        big = false,
+        action = FightAction.RISING
+    )
     val beats = healthAfterFall > 0 && random.nextDouble() < beatChance
     if (beats) {
         val riseAt = (10 - (beatChance * 6).roundToInt() +
             random.nextInt(-1, 2)).coerceIn(3, 9)
         for (n in 1..riseAt) {
-            lines += CommentaryLine(
-                time = time,
-                text = if (n == 1) "The referee counts... 1..." else "$n...",
-                goodForPlayer = goodForPlayer,
-                big = true,
-                action = FightAction.COUNT
-            )
+            lines += countLine(n)
+            if (trying && n == 4 && riseAt > 4) {
+                lines += tryingLine("He's stirring at 4 — he's trying to rise!")
+            }
+            if (trying && n == 6 && riseAt > 6) {
+                lines += tryingLine("He's up on one knee at 6 — the crowd is on its feet!")
+            }
         }
         lines += CommentaryLine(
             time = time,
             text = "HE BEATS THE COUNT AT $riseAt!",
             goodForPlayer = goodForPlayer,
             big = true,
-            action = FightAction.HURT
+            action = FightAction.BEAT_COUNT
         )
         lines += CommentaryLine(
             time = time,
@@ -206,13 +245,31 @@ private fun runRefereeCount(
         return CountOutcome.Beat(riseAt)
     }
     for (n in 1..10) {
-        lines += CommentaryLine(
-            time = time,
-            text = if (n == 1) "The referee counts... 1..." else "$n...",
-            goodForPlayer = goodForPlayer,
-            big = true,
-            action = FightAction.COUNT
-        )
+        lines += countLine(n)
+        if (trying && n == 4) {
+            lines += tryingLine("He's stirring at 4 — he's trying to rise!")
+        }
+        if (!trying && n == 5) {
+            lines += CommentaryLine(
+                time = time,
+                text = "He's barely moving at 5 — the referee is watching him closely...",
+                goodForPlayer = goodForPlayer,
+                big = false,
+                action = FightAction.COUNT
+            )
+        }
+        if (trying && n == 6) {
+            lines += tryingLine("He's up on one knee at 6 — but his legs are shaking...")
+        }
+        if (trying && n == 9) {
+            lines += CommentaryLine(
+                time = time,
+                text = "He's sinking back down at 9 — his legs won't hold him!",
+                goodForPlayer = goodForPlayer,
+                big = false,
+                action = FightAction.COUNT
+            )
+        }
     }
     lines += CommentaryLine(
         time = time,
@@ -334,62 +391,62 @@ private fun styleCounterBonus(style: Style): Double = when (style) {
 
 /** Land lines carry their physical action, so the 2D view can draw it. */
 private val PLAYER_LAND_LINES = listOf(
-    "You land a sharp jab" to FightAction.JAB,
-    "You snap {opp}'s head back with a right hand" to FightAction.CROSS,
-    "You catch {opp} with a clean left hook" to FightAction.HOOK,
-    "You drive a combination into {opp}" to FightAction.COMBINATION,
-    "You find the range with a stiff jab" to FightAction.JAB,
-    "You rip a hook to {opp}'s body" to FightAction.BODY_SHOT,
-    "You land a DEVASTATING lead left hook" to FightAction.HOOK,
-    "You smash a right cross through {opp}'s guard" to FightAction.CROSS
+    "Your jab pops out and catches {opp} flush." to FightAction.JAB,
+    "You step in with the right hand and it thuds home." to FightAction.CROSS,
+    "Your left hook curls around {opp}'s guard and lands." to FightAction.HOOK,
+    "You put the punches together — jab, cross, and {opp} is backing up." to FightAction.COMBINATION,
+    "Your jab keeps {opp} at the end of it, scoring steady points." to FightAction.JAB,
+    "You dig the hook into {opp}'s ribs and he feels it." to FightAction.BODY_SHOT,
+    "Your lead hook crashes in — {opp} felt every bit of that one." to FightAction.HOOK,
+    "Your cross splits {opp}'s guard and rocks him back." to FightAction.CROSS
 )
 
 private val PLAYER_BIG_LINES = listOf(
-    "You land a DEVASTATING lead left hook — and you can see the shock on {opp}'s face!" to FightAction.HOOK,
-    "{opp} IS WOBBLING with over two minutes left! — he felt that one!" to FightAction.HURT,
-    "You land a CRUSHING right hand — {opp} is hurt BAD!" to FightAction.CROSS,
-    "A thunderous uppercut from you — {opp} is on unsteady legs!" to FightAction.UPPERCUT
+    "Your lead hook crashes in and {opp} staggers — the crowd gasps!" to FightAction.HOOK,
+    "{opp} is reeling — that shot shook him to his boots!" to FightAction.HURT,
+    "Your right hand lands heavy — {opp} takes it badly!" to FightAction.CROSS,
+    "Your uppercut lifts {opp} off his feet for a second — he is wobbling!" to FightAction.UPPERCUT
 )
 
 private val OPP_LAND_LINES = listOf(
-    "{opp} lands a jab" to FightAction.JAB,
-    "{opp} catches you with a right hand" to FightAction.CROSS,
-    "{opp} snaps your head back with a left hook" to FightAction.HOOK,
-    "{opp} drives a combination into you" to FightAction.COMBINATION,
-    "{opp} lands a body shot" to FightAction.BODY_SHOT,
-    "{opp} lands a devastating right hand — puts you on your heels!" to FightAction.CROSS
+    "{opp} pops the jab out and it lands on you." to FightAction.JAB,
+    "{opp} steps in with the right hand and it thuds into you." to FightAction.CROSS,
+    "{opp}'s left hook curls around your guard and lands." to FightAction.HOOK,
+    "{opp} puts the punches together and you are backing up." to FightAction.COMBINATION,
+    "{opp} digs a shot into your ribs." to FightAction.BODY_SHOT,
+    "{opp}'s right hand lands heavy — you are on your heels!" to FightAction.CROSS
 )
 
 private val OPP_BIG_LINES = listOf(
-    "{opp} lands a DEVASTATING right hand — you are rocked!" to FightAction.CROSS,
-    "You are HURT! {opp} smells blood and pours it on!" to FightAction.HURT,
-    "{opp} detonates a huge uppercut — your legs wobble!" to FightAction.UPPERCUT
+    "{opp}'s right hand lands heavy — you are rocked!" to FightAction.CROSS,
+    "You are wobbling! {opp} sees it and comes after you!" to FightAction.HURT,
+    "{opp}'s uppercut lifts you — your knees dip under it!" to FightAction.UPPERCUT
 )
 
 private val MISS_LINES = listOf(
-    "Smart defence from you — {opp}'s educated jab goes nowhere!" to FightAction.BLOCK,
-    "{opp} swings and misses — you slip it cleanly!" to FightAction.DODGE,
+    "Your gloves are up and {opp}'s jab bounces off them." to FightAction.BLOCK,
+    "{opp} throws big and hits nothing but air — you are gone." to FightAction.DODGE,
     "You make {opp} miss with the jab" to FightAction.DODGE,
     "{opp} can't find you — you slide out of range" to FightAction.DODGE
 )
 
 private val PLAYER_MISS_LINES = listOf(
     "You swing and miss — {opp} is gone before it lands" to FightAction.DODGE,
-    "{opp} slips your jab" to FightAction.DODGE,
+    "{opp} dips under your jab — it finds nothing but air." to FightAction.DODGE,
     "Your hook whistles past {opp}'s chin" to FightAction.DODGE
 )
 
 /** v2: crowd roars for a big punch or a knockdown — every seat in
  * the house is empty, the place is shaking. */
 private val CROWD_LINES = listOf(
-    "Every seat in the house is empty — the crowd is on its feet!",
+    "The crowd is up on its feet, roaring for more!",
     "The arena is shaking — the crowd can smell a finish coming!",
     "The whole place is roaring now!",
     "Listen to this crowd — they have never heard a noise like it!"
 )
 
 private val FLAVOUR_LINES = listOf(
-    "The crowd is going ABSOLUTELY WILD!",
+    "The arena is on its feet — listen to that noise!",
     "{opp}'s trainer is going BALLISTIC in the corner!",
     "The referee is watching this VERY closely!",
     "The crowd roars with every exchange!",
@@ -627,7 +684,7 @@ fun simulateRound(
                 lines += CommentaryLine(
                     time = time,
                     text = "${session.opponent.name} is in real trouble now — " +
-                        "he is holding on by a thread!",
+                        "he is barely staying up!",
                     goodForPlayer = true,
                     big = true,
                     action = FightAction.HURT
@@ -667,6 +724,11 @@ fun simulateRound(
             )
             if (random.nextDouble() < kdChance) {
                 oppHealth -= KNOCKDOWN_FALL_DAMAGE
+                // v2 scoring fix: the fall is damage the player dealt
+                // — it counts in the round's damage tally, so a round
+                // with a knockdown can never be scored the other way
+                // on "punch damage" alone.
+                playerDamage += KNOCKDOWN_FALL_DAMAGE
                 oppKnockdowns += 1
                 stats = stats.copy(oppKnockdowns = stats.oppKnockdowns + 1)
                 lines += CommentaryLine(
@@ -684,8 +746,10 @@ fun simulateRound(
                 )) {
                     is CountOutcome.Beat -> {
                         lastRiseAt = count.riseAt
+                        val oppHealthBeforeRise = oppHealth
                         oppHealth = (oppHealth - KNOCKDOWN_RISE_DAMAGE)
                             .coerceAtLeast(1)
+                        playerDamage += oppHealthBeforeRise - oppHealth
                         oppStamina = (oppStamina - KNOCKDOWN_RISE_STAMINA_COST)
                             .coerceAtLeast(5)
                         if (oppKnockdowns >= KNOCKDOWNS_FOR_TKO) {
@@ -795,8 +859,8 @@ fun simulateRound(
                     endReason = "tko"
                     lines += CommentaryLine(
                         time = time,
-                        text = "The referee steps in — he cannot defend " +
-                            "himself any more!",
+                        text = "The referee jumps between you — he has seen " +
+                            "enough, and this one is over!",
                         goodForPlayer = true,
                         big = true,
                         action = FightAction.TKO
@@ -964,6 +1028,8 @@ fun simulateRound(
             )
             if (random.nextDouble() < kdChance) {
                 playerHealth -= KNOCKDOWN_FALL_DAMAGE
+                // v2 scoring fix: the fall is damage the opponent dealt.
+                oppDamage += KNOCKDOWN_FALL_DAMAGE
                 playerKnockdowns += 1
                 stats = stats.copy(playerKnockdowns = stats.playerKnockdowns + 1)
                 lines += CommentaryLine(
@@ -980,8 +1046,10 @@ fun simulateRound(
                 )) {
                     is CountOutcome.Beat -> {
                         lastRiseAt = count.riseAt
+                        val playerHealthBeforeRise = playerHealth
                         playerHealth = (playerHealth - KNOCKDOWN_RISE_DAMAGE)
                             .coerceAtLeast(1)
+                        oppDamage += playerHealthBeforeRise - playerHealth
                         playerStamina =
                             (playerStamina - KNOCKDOWN_RISE_STAMINA_COST)
                                 .coerceAtLeast(5)
@@ -1166,41 +1234,84 @@ fun simulateRound(
         }
     }
 
-    // ---- Round scoring (three judges) ----
+    // ---- Round scoring (three judges) — v2 scoring fix ----
+    // The decision must follow the fight that actually happened.
+    // A knockdown ALWAYS costs the round: the man who scored more
+    // knockdowns wins it, 10-8 for one, 10-7 for two or more — even
+    // if he was behind on punch damage before the fall. Fall and
+    // rise damage already count in the round's damage tally (added
+    // at the knockdown sites above), so the canvas is in the
+    // numbers. A hurt or gassed man cannot win an otherwise even
+    // round. Only a genuinely even round — no knockdown, damage
+    // within 2, neither man hurt or gassed — goes to the judges'
+    // lean, one judge at a time. A decided round is scored the
+    // same by every judge; judges only ever split on even rounds.
+    val knockdownEdge = oppKnockdowns - playerKnockdowns
+    val playerHurt = playerHealth < 30
+    val oppHurt = oppHealth < 30
+    val playerGassed = playerStamina <= 20
+    val oppGassed = oppStamina <= 20
+    // The round's true winner: 1 = player, -1 = opponent, 0 = even.
+    // A knockdown decides it first; then a clear damage edge; then
+    // hurt or gassed (a hurt man cannot win a close round); then ANY
+    // damage edge at all — the man who landed more wins the round,
+    // even by a point. Only an exactly tied round, with neither man
+    // hurt or gassed, goes to the judges' lean.
     val roundWinner: Int = when {
+        knockdownEdge > 0 -> 1
+        knockdownEdge < 0 -> -1
         playerDamage > oppDamage + 2 -> 1
         oppDamage > playerDamage + 2 -> -1
+        oppHurt && !playerHurt -> 1
+        playerHurt && !oppHurt -> -1
+        oppGassed && !playerGassed -> 1
+        playerGassed && !oppGassed -> -1
+        playerDamage > oppDamage -> 1
+        oppDamage > playerDamage -> -1
         else -> 0
     }
-    val knockdownEdge = oppKnockdowns - playerKnockdowns
     val newJudgePlayer = session.judgePlayer.toMutableList()
     val newJudgeOpp = session.judgeOpp.toMutableList()
+    val newJudgePlayerRounds =
+        session.judgePlayerRounds.map { it.toMutableList() }.toMutableList()
+    val newJudgeOppRounds =
+        session.judgeOppRounds.map { it.toMutableList() }.toMutableList()
+    while (newJudgePlayerRounds.size < 3) newJudgePlayerRounds.add(mutableListOf())
+    while (newJudgeOppRounds.size < 3) newJudgeOppRounds.add(mutableListOf())
     var playerRoundsWon = session.playerRoundsWon
     var oppRoundsWon = session.oppRoundsWon
+    var playerRoundCards = 0
+    var oppRoundCards = 0
     for (judge in 0..2) {
-        // Milestone 5: each judge leans by their own bias, blended with
-        // the difficulty's home bias. A strict judge scores close rounds
-        // the other way.
-        val judgeLean = session.judges.getOrNull(judge)?.lean ?: 0.5
-        val leanProb = ((judgeLean + homeBias(difficulty)) / 2.0)
-            .coerceIn(0.1, 0.9)
-        val lean = if (roundWinner == 0) {
-            if (random.nextDouble() < leanProb) 1 else -1
+        val (pScore, oScore) = if (roundWinner != 0) {
+            val kd = kotlin.math.abs(knockdownEdge)
+            when {
+                roundWinner > 0 && kd == 1 -> 10 to 8
+                roundWinner > 0 && kd >= 2 -> 10 to 7
+                roundWinner > 0 -> 10 to 9
+                roundWinner < 0 && kd == 1 -> 8 to 10
+                roundWinner < 0 && kd >= 2 -> 7 to 10
+                else -> 9 to 10
+            }
         } else {
-            roundWinner
-        }
-        val (pScore, oScore) = when {
-            lean > 0 && knockdownEdge > 0 -> 10 to 8
-            lean > 0 -> 10 to 9
-            lean < 0 && knockdownEdge < 0 -> 8 to 10
-            lean < 0 -> 9 to 10
-            else -> 10 to 10
+            // Genuinely even: each judge leans by their own bias,
+            // blended with the difficulty's home bias.
+            val judgeLean = session.judges.getOrNull(judge)?.lean ?: 0.5
+            val leanProb = ((judgeLean + homeBias(difficulty)) / 2.0)
+                .coerceIn(0.1, 0.9)
+            if (random.nextDouble() < leanProb) 10 to 9 else 9 to 10
         }
         newJudgePlayer[judge] = newJudgePlayer[judge] + pScore
         newJudgeOpp[judge] = newJudgeOpp[judge] + oScore
+        newJudgePlayerRounds[judge].add(pScore)
+        newJudgeOppRounds[judge].add(oScore)
+        if (pScore > oScore) playerRoundCards += 1 else oppRoundCards += 1
     }
-    if (roundWinner > 0) playerRoundsWon += 1
-    if (roundWinner < 0) oppRoundsWon += 1
+    // Rounds won follow the cards: whoever took 2 of the 3 judges'
+    // cards took the round. A 10-10 round never happens here (even
+    // rounds are always split 10-9), so every round has a winner.
+    if (playerRoundCards >= 2) playerRoundsWon += 1
+    if (oppRoundCards >= 2) oppRoundsWon += 1
 
     // ---- Recovery between rounds ----
     // v2: no recovery when the fight is over. A stopped man does not
@@ -1246,6 +1357,8 @@ fun simulateRound(
         oppRoundsWon = oppRoundsWon,
         judgePlayer = newJudgePlayer,
         judgeOpp = newJudgeOpp,
+        judgePlayerRounds = newJudgePlayerRounds.map { it.toList() },
+        judgeOppRounds = newJudgeOppRounds.map { it.toList() },
         stats = stats,
         bestPunch = bestPunch,
         cut = cut,
@@ -1314,9 +1427,17 @@ fun decideFight(
     }
     var draw = method == FightMethod.DRAW
     var controversial = false
-    if (difficulty == Difficulty.HARD && playerWon &&
-        session.playerRoundsWon - session.oppRoundsWon >= 2 &&
-        random.nextDouble() < HARD_ROBBERY_CHANCE
+    // v2 scoring fix: a robbery is rare (3%), on any difficulty, and
+    // ONLY in a genuinely close fight — rounds within one of each
+    // other. A fighter who was nearly destroyed cannot win on
+    // points, and a clear win is never stolen. When one happens the
+    // game says so everywhere (result screen, press, fans) and the
+    // player gets a rematch path.
+    val roundsClose = kotlin.math.abs(
+        session.playerRoundsWon - session.oppRoundsWon
+    ) <= 1
+    if (playerWon && !draw && roundsClose &&
+        random.nextDouble() < ROBBERY_CHANCE
     ) {
         playerWon = false
         method = FightMethod.SD
@@ -1361,6 +1482,9 @@ private fun buildOutcome(
     val koBonus = if (method == FightMethod.KO || method == FightMethod.TKO) 60 else 0
     val followersChange = when {
         draw -> 10
+        // Robbed: the fans are furious at the judges, not at him —
+        // they rally behind him instead of walking away.
+        controversial && !playerWon -> 40
         playerWon -> 80 + session.stats.oppKnockdowns * 40 + koBonus
         else -> -30
     }
@@ -1374,7 +1498,7 @@ private fun buildOutcome(
         controversial = controversial,
         stats = session.stats,
         bestPunch = session.bestPunch.ifBlank {
-            "Round 1: a sharp jab that set the tone for the night."
+            "Round 1: a stiff jab that set the tone for the night."
         },
         playerPurse = session.playerPurse,
         oppPurse = session.oppPurse,
@@ -1383,6 +1507,18 @@ private fun buildOutcome(
         followersChange = followersChange,
         judgeNames = judgeNames,
         judgeScores = judgeScores,
+        // v2 scoring fix: every judge's card round by round.
+        scorecards = session.judgePlayerRounds.indices.map { i ->
+            JudgeCard(
+                judgeName = session.judges.getOrNull(i)?.name
+                    ?: judgeNames.getOrNull(i)
+                    ?: "Judge ${i + 1}",
+                playerScores = session.judgePlayerRounds.getOrNull(i)
+                    ?: emptyList(),
+                oppScores = session.judgeOppRounds.getOrNull(i)
+                    ?: emptyList()
+            )
+        },
         // v2: the fight's real story, for the result screen and news.
         playerKnockdowns = session.stats.playerKnockdowns,
         oppKnockdowns = session.stats.oppKnockdowns,
