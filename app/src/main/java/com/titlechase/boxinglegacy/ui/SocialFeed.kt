@@ -51,7 +51,12 @@ fun SocialFeedScreen(
 ) {
     val posts = socialFeedPosts(career, world)
 
-    ScreenScaffold(section = SectionId.FEED, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.FEED,
+        onBack = onBack,
+        hint = "Read what the fight world is saying, then answer each " +
+            "post once, the way you want to be seen."
+    ) {
         SectionHeader(section = SectionId.FEED, title = "Social Feed")
 
         Spacer(modifier = Modifier.height(16.dp))
