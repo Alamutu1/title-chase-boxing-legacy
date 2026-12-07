@@ -25,6 +25,7 @@ import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.GoldButton
 import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
+import com.titlechase.boxinglegacy.ui.theme.ScreenHint
 import com.titlechase.boxinglegacy.ui.theme.SectionHeader
 import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.SectionTitle
@@ -56,6 +57,13 @@ fun MonthSummaryScreen(summary: MonthSummary, onContinue: () -> Unit) {
         SectionHeader(
             section = SectionId.DASHBOARD,
             title = "Month $monthName ${summary.year}"
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        ScreenHint(
+            text = "Check what the month cost you and what changed, " +
+                "then carry on into the next one."
         )
 
         Spacer(modifier = Modifier.height(16.dp))
