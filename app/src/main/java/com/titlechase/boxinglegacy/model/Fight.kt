@@ -321,7 +321,10 @@ data class FightOutcome(
     val oppPurse: Long,
     val oldRank: Int,
     val newRank: Int,
-    val followersChange: Int
+    val followersChange: Int,
+    /** Milestone 5: the three judges' names and their scorecards. */
+    val judgeNames: List<String> = emptyList(),
+    val judgeScores: List<String> = emptyList()
 )
 
 data class CommentaryLine(
@@ -376,5 +379,9 @@ data class FightSession(
     val cut: Boolean = false,
     /** Milestone 4: press-conference hype (0-100) and whether it ran. */
     val hype: Int = 0,
-    val pressDone: Boolean = false
+    val pressDone: Boolean = false,
+    /** Milestone 5: ring-walk morale lifts round 1. */
+    val moraleBoost: Int = 0,
+    /** Milestone 5: the three judges for this fight. */
+    val judges: List<Judge> = emptyList()
 )

@@ -26,6 +26,7 @@ fun generateWorld(): WorldState {
         fighters = fighters,
         month = START_MONTH,
         year = START_YEAR,
+        belts = initialBelts(fighters),
         news = listOf(
             NewsItem(
                 month = START_MONTH,

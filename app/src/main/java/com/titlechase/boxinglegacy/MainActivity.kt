@@ -12,17 +12,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.titlechase.boxinglegacy.model.ImpromptuScenario
 import com.titlechase.boxinglegacy.model.InterviewChoice
 import com.titlechase.boxinglegacy.model.callOutBlockedReason
 import com.titlechase.boxinglegacy.state.GameViewModel
+import com.titlechase.boxinglegacy.ui.AmateurScreen
 import com.titlechase.boxinglegacy.ui.ArrangeFightScreen
 import com.titlechase.boxinglegacy.ui.BoxingNewsScreen
 import com.titlechase.boxinglegacy.ui.CareerScreen
+import com.titlechase.boxinglegacy.ui.CompetitionsScreen
 import com.titlechase.boxinglegacy.ui.CornerScreen
 import com.titlechase.boxinglegacy.ui.CreationScreen
 import com.titlechase.boxinglegacy.ui.DashboardScreen
+import com.titlechase.boxinglegacy.ui.DynastyScreen
 import com.titlechase.boxinglegacy.ui.FightResultScreen
 import com.titlechase.boxinglegacy.ui.FinanceScreen
 import com.titlechase.boxinglegacy.ui.ImpromptuInterviewScreen
@@ -33,8 +37,12 @@ import com.titlechase.boxinglegacy.ui.MonthSummaryScreen
 import com.titlechase.boxinglegacy.ui.PersonalNewsScreen
 import com.titlechase.boxinglegacy.ui.PlaceholderScreen
 import com.titlechase.boxinglegacy.ui.PressConferenceScreen
+import com.titlechase.boxinglegacy.ui.PromoterScreen
 import com.titlechase.boxinglegacy.ui.RankingsScreen
+import com.titlechase.boxinglegacy.ui.RingWalkScreen
 import com.titlechase.boxinglegacy.ui.RivalriesScreen
+import com.titlechase.boxinglegacy.ui.SavesScreen
+import com.titlechase.boxinglegacy.ui.StableScreen
 import com.titlechase.boxinglegacy.ui.StrategyScreen
 import com.titlechase.boxinglegacy.ui.TrainingCampScreen
 import com.titlechase.boxinglegacy.ui.WeighInScreen
@@ -64,6 +72,13 @@ private sealed interface Screen {
     data object Rivalries : Screen
     data class ImpromptuInterview(val scenario: ImpromptuScenario) : Screen
     data object PressConference : Screen
+    data object Competitions : Screen
+    data object Dynasty : Screen
+    data object Saves : Screen
+    data object Amateur : Screen
+    data object RingWalk : Screen
+    data object Stable : Screen
+    data object Promoter : Screen
     data class MonthSummary(val summary: com.titlechase.boxinglegacy.model.MonthSummary) : Screen
     data class Placeholder(val destination: MenuDestination) : Screen
 }
@@ -118,7 +133,84 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
         screen is Screen.Career -> {
             CareerScreen(
                 career = currentCareer,
-                onRetire = { viewModel.retire() },
+                onRetire = { screen = Screen.Dynasty },
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.Competitions -> {
+            CompetitionsScreen(
+                career = currentCareer,
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.Dynasty -> {
+            DynastyScreen(
+                career = currentCareer,
+                onRetireToDynasty = { mode ->
+                    viewModel.retireToDynasty(mode)
+                    screen = Screen.Dashboard
+                },
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.Saves -> {
+            val context = LocalContext.current
+            var savesVersion by remember { mutableStateOf(0) }
+            // Re-read the slots whenever the screen is re-entered or a
+            // save/load/delete happens.
+            @Suppress("UNUSED_VARIABLE")
+            val version = savesVersion
+            SavesScreen(
+                saves = viewModel.listSaves(context),
+                onSave = { slot ->
+                    viewModel.saveGame(context, slot)
+                    savesVersion++
+                },
+                onLoad = { slot ->
+                    viewModel.loadGame(context, slot)
+                    screen = Screen.Dashboard
+                },
+                onDelete = { slot ->
+                    viewModel.deleteSave(context, slot)
+                    savesVersion++
+                },
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.Amateur -> {
+            AmateurScreen(
+                career = currentCareer,
+                onBout = { focus ->
+                    viewModel.fightAmateurBout(focus)?.text
+                },
+                onOlympics = { viewModel.fightOlympics() },
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.RingWalk -> {
+            RingWalkScreen(
+                career = currentCareer,
+                onSetEntrance = { music, style ->
+                    viewModel.setEntrance(music, style)
+                },
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.Stable -> {
+            StableScreen(
+                career = currentCareer,
+                candidates = viewModel.stableCandidates(),
+                onSign = { fighter -> viewModel.signStableFighter(fighter) },
+                onRelease = { name -> viewModel.releaseStableFighter(name) },
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.Promoter -> {
+            PromoterScreen(
+                career = currentCareer,
+                promoters = viewModel.availablePromoters(),
+                onSign = { promoter -> viewModel.signPromoter(promoter) },
+                onLeave = { viewModel.leavePromoter() },
                 onBack = { screen = Screen.Dashboard }
             )
         }
@@ -360,6 +452,13 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                         MenuDestination.FINANCE -> Screen.Finance
                         MenuDestination.RIVALRIES -> Screen.Rivalries
                         MenuDestination.TRAINING_CAMP -> Screen.TrainingCamp
+                        MenuDestination.SAVE_LOAD -> Screen.Saves
+                        MenuDestination.COMPETITIONS -> Screen.Competitions
+                        MenuDestination.DYNASTY -> Screen.Dynasty
+                        MenuDestination.AMATEUR -> Screen.Amateur
+                        MenuDestination.RING_WALK -> Screen.RingWalk
+                        MenuDestination.STABLE -> Screen.Stable
+                        MenuDestination.PROMOTER -> Screen.Promoter
                         else -> Screen.Placeholder(destination)
                     }
                 },

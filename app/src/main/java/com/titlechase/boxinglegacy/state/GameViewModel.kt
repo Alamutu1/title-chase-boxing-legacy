@@ -1,51 +1,79 @@
 package com.titlechase.boxinglegacy.state
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
+import com.titlechase.boxinglegacy.model.AmateurState
+import com.titlechase.boxinglegacy.model.AttributeKey
+import com.titlechase.boxinglegacy.model.Attributes
+import com.titlechase.boxinglegacy.model.BeltHolder
+import com.titlechase.boxinglegacy.model.BeltOrg
 import com.titlechase.boxinglegacy.model.BuzzTier
 import com.titlechase.boxinglegacy.model.CampFocus
 import com.titlechase.boxinglegacy.model.CampLength
 import com.titlechase.boxinglegacy.model.CampResult
 import com.titlechase.boxinglegacy.model.CareerState
+import com.titlechase.boxinglegacy.model.CompetitionState
 import com.titlechase.boxinglegacy.model.CornerChoice
+import com.titlechase.boxinglegacy.model.CupStage
 import com.titlechase.boxinglegacy.model.Difficulty
+import com.titlechase.boxinglegacy.model.DynastyState
+import com.titlechase.boxinglegacy.model.EntranceMusic
+import com.titlechase.boxinglegacy.model.EntranceStyle
 import com.titlechase.boxinglegacy.model.FightMethod
 import com.titlechase.boxinglegacy.model.FightOutcome
 import com.titlechase.boxinglegacy.model.FightSession
 import com.titlechase.boxinglegacy.model.FightStrategy
 import com.titlechase.boxinglegacy.model.Fighter
 import com.titlechase.boxinglegacy.model.GymLevel
+import com.titlechase.boxinglegacy.model.HALL_OF_FAME_THRESHOLD
 import com.titlechase.boxinglegacy.model.IMPROMPTU_SCENARIOS
 import com.titlechase.boxinglegacy.model.ImpromptuChoice
 import com.titlechase.boxinglegacy.model.InterviewChoice
+import com.titlechase.boxinglegacy.model.JUDGE_POOL
+import com.titlechase.boxinglegacy.model.MAJOR_BELTS
 import com.titlechase.boxinglegacy.model.MonthSummary
+import com.titlechase.boxinglegacy.model.NationsStage
 import com.titlechase.boxinglegacy.model.NewsItem
 import com.titlechase.boxinglegacy.model.NewsKind
 import com.titlechase.boxinglegacy.model.Opponent
+import com.titlechase.boxinglegacy.model.Origin
+import com.titlechase.boxinglegacy.model.PostCareerMode
 import com.titlechase.boxinglegacy.model.PressChoice
+import com.titlechase.boxinglegacy.model.Promoter
+import com.titlechase.boxinglegacy.model.Record
 import com.titlechase.boxinglegacy.model.Rivalry
+import com.titlechase.boxinglegacy.model.RosterFighter
 import com.titlechase.boxinglegacy.model.SPONSOR_POOL
 import com.titlechase.boxinglegacy.model.Sponsor
+import com.titlechase.boxinglegacy.model.StableFighter
 import com.titlechase.boxinglegacy.model.StaffLevel
 import com.titlechase.boxinglegacy.model.Style
 import com.titlechase.boxinglegacy.model.TRAINER_POOL
+import com.titlechase.boxinglegacy.model.TournamentStage
 import com.titlechase.boxinglegacy.model.Trainer
+import com.titlechase.boxinglegacy.model.TrainerPersonality
+import com.titlechase.boxinglegacy.model.TrainerSpecialty
 import com.titlechase.boxinglegacy.model.TrainerTier
 import com.titlechase.boxinglegacy.model.WeighInChoice
 import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.model.buzzTierFor
 import com.titlechase.boxinglegacy.model.callOutBlockedReason
+import com.titlechase.boxinglegacy.model.legacyScore
 import com.titlechase.boxinglegacy.model.newCareer
 import com.titlechase.boxinglegacy.model.purseFor
 import com.titlechase.boxinglegacy.model.roundsForRank
 import com.titlechase.boxinglegacy.model.toOpponent
 import com.titlechase.boxinglegacy.sim.advanceWorld
+import com.titlechase.boxinglegacy.sim.bestFromCountry
 import com.titlechase.boxinglegacy.sim.decideFight
 import com.titlechase.boxinglegacy.sim.generateWorld
 import com.titlechase.boxinglegacy.sim.rankAfterFight
 import com.titlechase.boxinglegacy.sim.runCamp
+import com.titlechase.boxinglegacy.sim.simBout
 import com.titlechase.boxinglegacy.sim.simulateRound
 import com.titlechase.boxinglegacy.sim.startSession
 import com.titlechase.boxinglegacy.sim.stoppageOutcome
+import com.titlechase.boxinglegacy.sim.topFighters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,6 +129,15 @@ class GameViewModel : ViewModel() {
         val isJanuaryRollover = current.month == 12
         val newMonth = if (isJanuaryRollover) 1 else current.month + 1
         val newYear = if (isJanuaryRollover) current.year + 1 else current.year
+
+        // Milestone 5: retired trainer/promoter mode — the stable is the
+        // game now. The world moves on and the stable fights each month.
+        if (current.retired &&
+            (current.postCareer == PostCareerMode.TRAINER ||
+                current.postCareer == PostCareerMode.PROMOTER)
+        ) {
+            return advanceManagerMonth(current)
+        }
         val newCondition = (current.condition + 10).coerceAtMost(100)
         val conditionChange = newCondition - current.condition
 
@@ -171,24 +208,32 @@ class GameViewModel : ViewModel() {
         }
         val agedFighter = applyAgeing(current.fighter, newAge)
 
+        // ---- Milestone 5: competitions and the stable ----
+        val compResult = processCompetitions(current, newMonth, newYear)
+        notes += compResult.notes
+        val finalCash = (newCash + compResult.cashDelta).coerceAtLeast(0L)
+
         val updated = current.copy(
             fighter = agedFighter,
             month = newMonth,
             year = newYear,
             condition = newCondition,
-            cash = newCash,
-            netWorth = newCash,
-            followers = current.followers + Random.nextInt(0, 4),
+            cash = finalCash,
+            netWorth = finalCash,
+            followers = (current.followers + Random.nextInt(0, 4) +
+                compResult.followersDelta).coerceAtLeast(0),
             injury = injury,
             trainer = newTrainer,
             trainerName = newTrainer?.name ?: "None",
-            campDoneThisMonth = false
+            campDoneThisMonth = false,
+            competitions = compResult.competitions,
+            stable = compResult.stable
         )
 
         val newWorld = advanceWorld(_world.value)
 
         _career.value = updated
-        _world.value = newWorld
+        _world.value = newWorld.copy(news = compResult.news + newWorld.news)
 
         // ---- Impromptu interview: about a third of months ----
         val interview = if (random.nextDouble() < 0.35) {
@@ -200,10 +245,11 @@ class GameViewModel : ViewModel() {
         return MonthSummary(
             month = newMonth,
             year = newYear,
-            moneyChange = moneyChange,
+            moneyChange = moneyChange + compResult.cashDelta,
             conditionChange = conditionChange,
             ageChanged = isJanuaryRollover,
-            headlines = newWorld.news.take(3).map { it.headline },
+            headlines = (compResult.news + newWorld.news).take(3)
+                .map { it.headline },
             rankChange = 0,
             interview = interview,
             notes = notes
@@ -230,6 +276,402 @@ class GameViewModel : ViewModel() {
                 speed = (fighter.attributes.speed - loss).coerceAtLeast(1),
                 stamina = (fighter.attributes.stamina - loss).coerceAtLeast(1)
             )
+        )
+    }
+
+    // ---------- Milestone 5: competitions ----------
+
+    /** Result of one month's competition and stable activity. */
+    private data class CompResult(
+        val competitions: CompetitionState,
+        val stable: List<StableFighter>,
+        val cashDelta: Long,
+        val followersDelta: Int,
+        val news: List<NewsItem>,
+        val notes: List<String>
+    )
+
+    /**
+     * Runs the month's competitions on the staggered calendar. At most one
+     * competition runs in any month: Cup Jan-Mar, Tournament May-Jul,
+     * Nations Cup Nov-Dec every 2 years. The belts run all year through
+     * normal fights (see finishFight).
+     */
+    private fun processCompetitions(
+        career: CareerState,
+        newMonth: Int,
+        newYear: Int
+    ): CompResult {
+        val world = _world.value
+        var comp = career.competitions
+        var cashDelta = 0L
+        var followersDelta = 0
+        val news = mutableListOf<NewsItem>()
+        val notes = mutableListOf<String>()
+        val playerRating = playerRating()
+        val top8 = topFighters(world.fighters, 8, newYear)
+
+        fun compNews(headline: String, body: String) {
+            news += NewsItem(newMonth, newYear, headline, body, NewsKind.TITLE)
+        }
+
+        when (newMonth) {
+            1 -> {
+                // Knockout Cup opens: anyone can enter, seeded draw.
+                if (comp.cup.year != newYear) {
+                    val oppRating = 55 + random.nextInt(0, 16)
+                    if (simBout(random, playerRating, oppRating)) {
+                        comp = comp.copy(
+                            cup = comp.cup.copy(
+                                year = newYear,
+                                stage = CupStage.QUARTER,
+                                note = "Won the cup opener."
+                            )
+                        )
+                        notes += "Knockout Cup: won the opening round."
+                    } else {
+                        comp = comp.copy(
+                            cup = comp.cup.copy(
+                                year = newYear,
+                                stage = CupStage.OUT,
+                                note = "Out in round 1."
+                            )
+                        )
+                        notes += "Knockout Cup: knocked out in round 1."
+                    }
+                }
+            }
+            2 -> {
+                if (comp.cup.stage == CupStage.QUARTER) {
+                    val qfWon = simBout(random, playerRating, 65 + random.nextInt(0, 16))
+                    val sfWon = qfWon &&
+                        simBout(random, playerRating, 70 + random.nextInt(0, 16))
+                    comp = if (sfWon) {
+                        comp.copy(
+                            cup = comp.cup.copy(
+                                stage = CupStage.FINAL,
+                                note = "Into the March final."
+                            )
+                        )
+                    } else {
+                        comp.copy(
+                            cup = comp.cup.copy(
+                                stage = CupStage.OUT,
+                                note = "Out before the final."
+                            )
+                        )
+                    }
+                    notes += if (sfWon) {
+                        "Knockout Cup: through to the final!"
+                    } else {
+                        "Knockout Cup: knocked out."
+                    }
+                }
+            }
+            3 -> {
+                if (comp.cup.stage == CupStage.FINAL) {
+                    if (simBout(random, playerRating, 75 + random.nextInt(0, 16))) {
+                        comp = comp.copy(
+                            cup = comp.cup.copy(
+                                stage = CupStage.WON,
+                                note = "Cup winner $newYear."
+                            ),
+                            cupWins = comp.cupWins + 1
+                        )
+                        cashDelta += 3000L
+                        followersDelta += 400
+                        compNews(
+                            "${career.fighter.name} wins the Knockout Cup!",
+                            "A cup run for the ages ends with the trophy " +
+                                "lifted in March."
+                        )
+                        notes += "Knockout Cup: WINNER! +\$3,000."
+                    } else {
+                        comp = comp.copy(
+                            cup = comp.cup.copy(
+                                stage = CupStage.OUT,
+                                note = "Lost the final."
+                            )
+                        )
+                        notes += "Knockout Cup: lost the final."
+                    }
+                }
+            }
+            5 -> {
+                // Champions Tournament: the top 8 are invited.
+                if (career.rank <= 8) {
+                    var wins = 0
+                    repeat(3) {
+                        val opp = top8.randomOrNull(random)
+                        if (opp != null && simBout(random, playerRating, opp.rating)) {
+                            wins++
+                        }
+                    }
+                    comp = if (wins >= 2) {
+                        comp.copy(
+                            tournament = comp.tournament.copy(
+                                year = newYear,
+                                stage = TournamentStage.SEMI,
+                                groupWins = wins,
+                                note = "Group stage: $wins wins."
+                            )
+                        )
+                    } else {
+                        comp.copy(
+                            tournament = comp.tournament.copy(
+                                year = newYear,
+                                stage = TournamentStage.OUT,
+                                groupWins = wins,
+                                note = "Out in the group stage."
+                            )
+                        )
+                    }
+                    notes += if (wins >= 2) {
+                        "Champions Tournament: through the group ($wins wins)!"
+                    } else {
+                        "Champions Tournament: out in the group."
+                    }
+                } else {
+                    comp = comp.copy(
+                        tournament = comp.tournament.copy(
+                            year = newYear,
+                            stage = TournamentStage.NOT_ENTERED,
+                            note = "Top 8 only — rank #${career.rank}."
+                        )
+                    )
+                }
+            }
+            6 -> {
+                if (comp.tournament.stage == TournamentStage.SEMI) {
+                    val opp = top8.randomOrNull(random)
+                    val won = opp != null &&
+                        simBout(random, playerRating, opp.rating)
+                    comp = if (won) {
+                        comp.copy(
+                            tournament = comp.tournament.copy(
+                                stage = TournamentStage.FINAL,
+                                note = "Into the July final."
+                            )
+                        )
+                    } else {
+                        comp.copy(
+                            tournament = comp.tournament.copy(
+                                stage = TournamentStage.OUT,
+                                note = "Lost the semi-final."
+                            )
+                        )
+                    }
+                    notes += if (won) {
+                        "Champions Tournament: into the final!"
+                    } else {
+                        "Champions Tournament: lost the semi-final."
+                    }
+                }
+            }
+            7 -> {
+                if (comp.tournament.stage == TournamentStage.FINAL) {
+                    val opp = top8.firstOrNull()
+                    val won = opp != null &&
+                        simBout(random, playerRating, opp.rating)
+                    if (won) {
+                        comp = comp.copy(
+                            tournament = comp.tournament.copy(
+                                stage = TournamentStage.WON,
+                                note = "Champion of Champions $newYear."
+                            ),
+                            tournamentWins = comp.tournamentWins + 1
+                        )
+                        cashDelta += 5000L
+                        followersDelta += 1000
+                        compNews(
+                            "${career.fighter.name} is Champion of Champions!",
+                            "The Champions Tournament ends with the biggest " +
+                                "win of the summer."
+                        )
+                        notes += "Champions Tournament: WINNER! +\$5,000."
+                    } else {
+                        comp = comp.copy(
+                            tournament = comp.tournament.copy(
+                                stage = TournamentStage.OUT,
+                                note = "Lost the final."
+                            )
+                        )
+                        notes += "Champions Tournament: lost the final."
+                    }
+                }
+            }
+            11 -> {
+                // Nations Cup: November-December, every 2 years.
+                if (newYear % 2 == 0 && comp.nations.year != newYear) {
+                    val teammates = bestFromCountry(
+                        world.fighters, career.fighter.countryCode, 2, newYear
+                    )
+                    var wins = 0
+                    if (simBout(random, playerRating, 60 + random.nextInt(0, 26))) {
+                        wins++
+                    }
+                    for (mate in teammates) {
+                        if (simBout(random, mate.rating, 60 + random.nextInt(0, 26))) {
+                            wins++
+                        }
+                    }
+                    val totalBouts = 1 + teammates.size
+                    comp = if (wins * 2 > totalBouts) {
+                        comp.copy(
+                            nations = comp.nations.copy(
+                                year = newYear,
+                                stage = NationsStage.FINAL,
+                                note = "Into the December final."
+                            )
+                        )
+                    } else {
+                        comp.copy(
+                            nations = comp.nations.copy(
+                                year = newYear,
+                                stage = NationsStage.OUT,
+                                note = "Out in the group stage."
+                            )
+                        )
+                    }
+                    notes += if (comp.nations.stage == NationsStage.FINAL) {
+                        "Nations Cup: ${career.fighter.country} into the final!"
+                    } else {
+                        "Nations Cup: ${career.fighter.country} out in the group."
+                    }
+                }
+            }
+            12 -> {
+                if (newYear % 2 == 0 && comp.nations.stage == NationsStage.FINAL) {
+                    val teammates = bestFromCountry(
+                        world.fighters, career.fighter.countryCode, 2, newYear
+                    )
+                    var wins = 0
+                    if (simBout(random, playerRating, 70 + random.nextInt(0, 21))) {
+                        wins++
+                    }
+                    for (mate in teammates) {
+                        if (simBout(random, mate.rating, 70 + random.nextInt(0, 21))) {
+                            wins++
+                        }
+                    }
+                    val totalBouts = 1 + teammates.size
+                    if (wins * 2 > totalBouts) {
+                        comp = comp.copy(
+                            nations = comp.nations.copy(
+                                stage = NationsStage.WON,
+                                note = "World champions $newYear."
+                            ),
+                            nationsWins = comp.nationsWins + 1
+                        )
+                        cashDelta += 4000L
+                        followersDelta += 800
+                        compNews(
+                            "${career.fighter.country} wins the Nations Cup!",
+                            "${career.fighter.name} leads his country to " +
+                                "the World Cup of boxing."
+                        )
+                        notes += "Nations Cup: WINNERS! +\$4,000."
+                    } else {
+                        comp = comp.copy(
+                            nations = comp.nations.copy(
+                                stage = NationsStage.OUT,
+                                note = "Lost the final."
+                            )
+                        )
+                        notes += "Nations Cup: lost the final."
+                    }
+                }
+            }
+        }
+
+        // Undisputed: all four major belts at once.
+        if (!comp.undisputed &&
+            MAJOR_BELTS.all { it in comp.beltsHeld }
+        ) {
+            comp = comp.copy(undisputed = true)
+            cashDelta += 10000L
+            followersDelta += 2000
+            compNews(
+                "${career.fighter.name} is the UNDISPUTED CHAMPION!",
+                "All four major belts belong to one man. The crown " +
+                    "is his, and history will remember it."
+            )
+            notes += "UNDISPUTED CHAMPION! +\$10,000."
+        }
+
+        // The stable fights once a month; the player takes a cut.
+        var stable = career.stable
+        val stableNotes = mutableListOf<String>()
+        if (stable.isNotEmpty()) {
+            stable = stable.map { member ->
+                val won = simBout(random, member.rating, 50 + random.nextInt(0, 31))
+                if (won) {
+                    val cut = member.monthlyPurse / 10L
+                    cashDelta += cut
+                    stableNotes += "${member.name} won — your cut: \$$cut."
+                    member.copy(wins = member.wins + 1)
+                } else {
+                    stableNotes += "${member.name} lost his monthly bout."
+                    member.copy(losses = member.losses + 1)
+                }
+            }
+        }
+
+        return CompResult(
+            competitions = comp,
+            stable = stable,
+            cashDelta = cashDelta,
+            followersDelta = followersDelta,
+            news = news,
+            notes = notes + stableNotes
+        )
+    }
+
+    /**
+     * One month as a retired trainer or promoter: the world moves on, the
+     * stable fights, and the player earns his cut. No ageing or injuries
+     * for a man who has hung up his gloves.
+     */
+    private fun advanceManagerMonth(current: CareerState): MonthSummary {
+        val isJanuaryRollover = current.month == 12
+        val newMonth = if (isJanuaryRollover) 1 else current.month + 1
+        val newYear = if (isJanuaryRollover) current.year + 1 else current.year
+        val notes = mutableListOf<String>()
+        var cashDelta = -200L
+        val newWorld = advanceWorld(_world.value)
+        var stable = current.stable
+        if (stable.isNotEmpty()) {
+            stable = stable.map { member ->
+                val won = simBout(random, member.rating, 50 + random.nextInt(0, 31))
+                if (won) {
+                    val cut = member.monthlyPurse / 10L
+                    cashDelta += cut
+                    notes += "${member.name} won — your cut: \$$cut."
+                    member.copy(wins = member.wins + 1)
+                } else {
+                    notes += "${member.name} lost his monthly bout."
+                    member.copy(losses = member.losses + 1)
+                }
+            }
+        }
+        val newCash = (current.cash + cashDelta).coerceAtLeast(0L)
+        _career.value = current.copy(
+            month = newMonth,
+            year = newYear,
+            cash = newCash,
+            netWorth = newCash,
+            stable = stable
+        )
+        _world.value = newWorld
+        return MonthSummary(
+            month = newMonth,
+            year = newYear,
+            moneyChange = cashDelta,
+            conditionChange = 0,
+            ageChanged = isJanuaryRollover,
+            headlines = newWorld.news.take(3).map { it.headline },
+            rankChange = 0,
+            notes = notes
         )
     }
 
@@ -274,18 +716,49 @@ class GameViewModel : ViewModel() {
     fun scheduleFight(opponent: Opponent) {
         val career = _career.value ?: return
         val totalRounds = roundsForRank(career.rank)
+        // Milestone 5: a promoter boosts the purse but takes a cut later.
+        val basePurse = purseFor(career.rank, career.followers)
+        val boostedPurse = basePurse *
+            (100L + (career.promoter?.purseBoostPct ?: 0)) / 100L
         val session = startSession(
             player = career.fighter,
             opponent = opponent,
             totalRounds = totalRounds,
-            playerPurse = purseFor(career.rank, career.followers),
+            playerPurse = boostedPurse,
             oppPurse = purseFor(opponent.rank, opponent.wins * 10),
             badBlood = badBloodWith(opponent.name),
-            condition = career.condition
+            condition = career.condition,
+            moraleBoost = entranceMorale(career, opponent.rank),
+            judges = JUDGE_POOL.shuffled(random).take(3)
         )
         _fightSession.value = session
         _preselectedOpponent.value = null
         fightApplied = false
+        // The first pro fight ends the amateur phase.
+        if (career.amateur.phaseActive) {
+            _career.value = career.copy(
+                amateur = career.amateur.copy(phaseActive = false)
+            )
+        }
+    }
+
+    /**
+     * Milestone 5: the ring walk lifts round 1. A showman with a big crowd
+     * behind him hits harder in the opener; a big fight means a big crowd.
+     */
+    private fun entranceMorale(career: CareerState, opponentRank: Int): Int {
+        val base = when (career.entranceStyle) {
+            EntranceStyle.SHOWMAN -> when {
+                career.followers >= 1000 -> 3
+                career.followers >= 200 -> 2
+                else -> 1
+            }
+            EntranceStyle.DANCER -> 1
+            EntranceStyle.STONE_COLD -> 1
+            EntranceStyle.QUIET_FOCUS -> 0
+        }
+        val crowd = if (opponentRank <= 10) 1 else 0
+        return (base + crowd).coerceAtMost(4)
     }
 
     fun cancelFight() {
@@ -375,7 +848,13 @@ class GameViewModel : ViewModel() {
         )
         val trainerCut = career.trainer
             ?.let { outcome.playerPurse * it.purseCutPct / 100L } ?: 0L
-        val teamCut = outcome.playerPurse * 15L / 100L + trainerCut
+        // Milestone 5: a promoter takes his cut, but he also replaced the
+        // manager's 15% with 5% — the promoter runs the business now.
+        val managerCutPct = if (career.promoter != null) 5L else 15L
+        val promoterCut = career.promoter
+            ?.let { outcome.playerPurse * it.cutPct / 100L } ?: 0L
+        val teamCut = outcome.playerPurse * managerCutPct / 100L +
+            trainerCut + promoterCut
         val purseNet = outcome.playerPurse - teamCut
         val oldRecord = career.fighter.record
         val newRecord = when {
@@ -420,6 +899,62 @@ class GameViewModel : ViewModel() {
         _career.value = updated
 
         val world = _world.value
+        // Milestone 5: belts change hands. Beating a champion takes his
+        // belts; defending them against a top-10 challenger counts as a
+        // defence; losing to a top-5 challenger as champion costs one.
+        var newBeltsHeld = career.competitions.beltsHeld.toMutableList()
+        var newTitleDefences = career.competitions.titleDefences
+        var worldBelts = world.belts.toMutableList()
+        val beltNews = mutableListOf<NewsItem>()
+        val heldByOpponent = world.belts.filter {
+            it.holderName == opponent.name
+        }
+        if (outcome.playerWon && heldByOpponent.isNotEmpty()) {
+            for (belt in heldByOpponent) {
+                worldBelts.remove(belt)
+                if (belt.org !in newBeltsHeld) newBeltsHeld += belt.org
+                beltNews += NewsItem(
+                    month = world.month,
+                    year = world.year,
+                    headline = "${career.fighter.name} wins the " +
+                        "${belt.org.displayName} title!",
+                    body = "${opponent.name} hands over the " +
+                        "${belt.org.displayName} belt after the defeat.",
+                    kind = NewsKind.TITLE
+                )
+            }
+        }
+        if (outcome.playerWon && newBeltsHeld.isNotEmpty() &&
+            opponent.rank <= 10
+        ) {
+            newTitleDefences += 1
+        }
+        if (!outcome.playerWon && !outcome.draw &&
+            newBeltsHeld.isNotEmpty() && opponent.rank <= 5
+        ) {
+            val lostOrg = newBeltsHeld.first()
+            newBeltsHeld.remove(lostOrg)
+            worldBelts += BeltHolder(lostOrg, opponent.name)
+            beltNews += NewsItem(
+                month = world.month,
+                year = world.year,
+                headline = "${career.fighter.name} loses the " +
+                    "${lostOrg.displayName} title!",
+                body = "${opponent.name} takes the ${lostOrg.displayName} " +
+                    "belt from the champion.",
+                kind = NewsKind.TITLE
+            )
+        }
+        if (newBeltsHeld != career.competitions.beltsHeld ||
+            newTitleDefences != career.competitions.titleDefences
+        ) {
+            _career.value = updated.copy(
+                competitions = career.competitions.copy(
+                    beltsHeld = newBeltsHeld,
+                    titleDefences = newTitleDefences
+                )
+            )
+        }
         val updatedFighters = world.fighters.map { rosterFighter ->
             if (rosterFighter.name != opponent.name) {
                 rosterFighter
@@ -470,7 +1005,8 @@ class GameViewModel : ViewModel() {
         }
         _world.value = world.copy(
             fighters = updatedFighters,
-            news = listOf(
+            belts = worldBelts,
+            news = beltNews + listOf(
                 NewsItem(
                     month = world.month,
                     year = world.year,
@@ -613,7 +1149,9 @@ class GameViewModel : ViewModel() {
     /** Trainers the player can hire right now (not the current one). */
     fun hireableTrainers(): List<Trainer> {
         val career = _career.value ?: return emptyList()
-        return TRAINER_POOL.filter { it.name != career.trainer?.name }
+        // Milestone 5: retired legends of the dynasty can train the son.
+        return (TRAINER_POOL + career.dynastyTrainers)
+            .filter { it.name != career.trainer?.name }
     }
 
     /** Hires a trainer. Legendary trainers only talk to top-100 fighters. */
@@ -751,6 +1289,327 @@ class GameViewModel : ViewModel() {
     fun retire() {
         val career = _career.value ?: return
         _career.value = career.copy(retired = true)
+    }
+
+    // ---------- Milestone 5: promoters, stable, amateur, dynasty, saves ----------
+
+    /** Signs a promoter: bigger purses, a cut of every purse, no manager cut. */
+    fun signPromoter(promoter: Promoter) {
+        val career = _career.value ?: return
+        _career.value = career.copy(promoter = promoter)
+    }
+
+    /** Leaves the current promoter. The manager's 15% cut comes back. */
+    fun leavePromoter() {
+        val career = _career.value ?: return
+        _career.value = career.copy(promoter = null)
+    }
+
+    /** Promoters the player can sign right now. */
+    fun availablePromoters(): List<Promoter> {
+        val career = _career.value ?: return emptyList()
+        return com.titlechase.boxinglegacy.model.PROMOTER_POOL.filter {
+            it.name != career.promoter?.name
+        }
+    }
+
+    /** Sets the ring-walk entrance music and style. */
+    fun setEntrance(music: EntranceMusic, style: EntranceStyle) {
+        val career = _career.value ?: return
+        _career.value = career.copy(
+            entranceMusic = music,
+            entranceStyle = style
+        )
+    }
+
+    /** Active, in-their-prime fighters the player can sign to his stable. */
+    fun stableCandidates(): List<RosterFighter> {
+        val world = _world.value
+        return world.fighters
+            .filter { !it.retired && it.peakEnd >= world.year && it.rating in 55..70 }
+            .shuffled(random)
+            .take(5)
+    }
+
+    /** Signs a fighter to the stable. Costs a $500 signing fee. */
+    fun signStableFighter(fighter: RosterFighter): Boolean {
+        val career = _career.value ?: return false
+        if (career.stable.size >= 3) return false
+        if (career.cash < 500L) return false
+        if (career.stable.any { it.name == fighter.name }) return false
+        _career.value = career.copy(
+            stable = career.stable + StableFighter(
+                name = fighter.name,
+                rating = fighter.rating,
+                wins = fighter.wins,
+                losses = fighter.losses,
+                monthlyPurse = (fighter.rating * 10).toLong()
+            ),
+            cash = career.cash - 500L,
+            netWorth = career.netWorth - 500L
+        )
+        return true
+    }
+
+    /** Releases a fighter from the stable. */
+    fun releaseStableFighter(name: String) {
+        val career = _career.value ?: return
+        _career.value = career.copy(
+            stable = career.stable.filter { it.name != name }
+        )
+    }
+
+    /** Demands a rematch: heat rises and the opponent is pre-selected. */
+    fun demandRematch(opponentName: String) {
+        val career = _career.value ?: return
+        _career.value = career.copy(
+            rivalries = updateRivalry(
+                career.rivalries,
+                opponentName,
+                (badBloodWith(opponentName) + 15).coerceAtMost(100)
+            )
+        )
+        _preselectedOpponent.value = opponentName
+        val world = _world.value
+        _world.value = world.copy(
+            news = listOf(
+                NewsItem(
+                    month = world.month,
+                    year = world.year,
+                    headline = "${career.fighter.name} demands a " +
+                        "rematch with $opponentName",
+                    body = "The bad blood is not settled. " +
+                        "${career.fighter.name} wants him again.",
+                    kind = NewsKind.GENERAL
+                )
+            ) + world.news
+        )
+    }
+
+    /**
+     * Fights one amateur bout with a chosen training focus. Up to 5 bouts,
+     * then the amateur phase ends. Returns null when the phase is over.
+     */
+    fun fightAmateurBout(focus: AttributeKey): com.titlechase.boxinglegacy.model.AmateurBoutResult? {
+        val career = _career.value ?: return null
+        val amateur = career.amateur
+        if (!amateur.phaseActive || amateur.boutsFought >= 5) return null
+        val oppRating = 55 + amateur.boutsFought * 3 + random.nextInt(0, 11)
+        val won = simBout(random, playerRating(), oppRating)
+        val newFighter = career.fighter.copy(
+            attributes = career.fighter.attributes.plus(mapOf(focus to 1)),
+            record = career.fighter.record.copy(
+                wins = career.fighter.record.wins + if (won) 1 else 0,
+                losses = career.fighter.record.losses + if (won) 0 else 1
+            )
+        )
+        val boutsFought = amateur.boutsFought + 1
+        val phaseOver = boutsFought >= 5
+        _career.value = career.copy(
+            fighter = newFighter,
+            followers = career.followers + if (won) 5 else 0,
+            amateur = amateur.copy(
+                boutsFought = boutsFought,
+                phaseActive = !phaseOver
+            )
+        )
+        return com.titlechase.boxinglegacy.model.AmateurBoutResult(
+            won = won,
+            text = if (won) {
+                "Won the amateur bout — $focus up by 1." +
+                    if (phaseOver) " Amateur phase complete." else ""
+            } else {
+                "Lost the amateur bout — $focus up by 1 anyway." +
+                    if (phaseOver) " Amateur phase complete." else ""
+            }
+        )
+    }
+
+    /**
+     * Fights the Olympics: three bouts in August of an Olympic year.
+     * Gold ends the amateur phase. Returns null when it is not an
+     * Olympic August or the phase is over.
+     */
+    fun fightOlympics(): List<String>? {
+        val career = _career.value ?: return null
+        val amateur = career.amateur
+        if (!amateur.phaseActive || career.month != 8 ||
+            career.year % 4 != 0
+        ) {
+            return null
+        }
+        val lines = mutableListOf<String>()
+        var wins = 0
+        val ratings = listOf(60, 65, 70)
+        for ((index, oppRating) in ratings.withIndex()) {
+            val won = simBout(
+                random, playerRating(), oppRating + random.nextInt(0, 6)
+            )
+            if (won) {
+                wins++
+                lines += "Olympic bout ${index + 1}: won."
+            } else {
+                lines += "Olympic bout ${index + 1}: lost."
+                break
+            }
+        }
+        val gold = wins == 3
+        val newFighter = career.fighter.copy(
+            record = career.fighter.record.copy(
+                wins = career.fighter.record.wins + wins,
+                losses = career.fighter.record.losses + if (gold) 0 else 1
+            )
+        )
+        _career.value = career.copy(
+            fighter = newFighter,
+            followers = career.followers + if (gold) 1000 else wins * 20,
+            amateur = amateur.copy(
+                olympicGold = amateur.olympicGold || gold,
+                phaseActive = !gold
+            )
+        )
+        if (gold) {
+            lines += "GOLD! ${career.fighter.name} is an Olympic champion!"
+        }
+        return lines
+    }
+
+    /** Retires into dynasty mode: son, trainer, promoter, or just the end. */
+    fun retireToDynasty(mode: PostCareerMode) {
+        val career = _career.value ?: return
+        val legacy = legacyScore(career)
+        val hof = legacy >= HALL_OF_FAME_THRESHOLD
+        // The belts are vacated to the top active fighter in the world.
+        if (career.competitions.beltsHeld.isNotEmpty()) {
+            val top = _world.value.fighters.firstOrNull { !it.retired }
+            if (top != null) {
+                val vacated = career.competitions.beltsHeld.map { org ->
+                    BeltHolder(org, top.name)
+                }
+                _world.value = _world.value.copy(
+                    belts = _world.value.belts + vacated
+                )
+            }
+        }
+        when (mode) {
+            PostCareerMode.SON -> {
+                val fatherName = career.fighter.name
+                val fatherFirst = fatherName.split(" ").firstOrNull()
+                    ?: "Champ"
+                val sonRandom = java.util.Random(
+                    fatherName.hashCode().toLong()
+                )
+                val sonFighter = Fighter(
+                    name = "$fatherName Jr.",
+                    nickname = "Little $fatherFirst",
+                    country = career.fighter.country,
+                    countryCode = career.fighter.countryCode,
+                    style = career.fighter.style,
+                    stance = career.fighter.stance,
+                    age = 18,
+                    division = career.fighter.division,
+                    origin = career.fighter.origin,
+                    traits = career.fighter.traits,
+                    attributes = Attributes(
+                        power = 45 + sonRandom.nextInt(13),
+                        speed = 45 + sonRandom.nextInt(13),
+                        chin = 45 + sonRandom.nextInt(13),
+                        defence = 45 + sonRandom.nextInt(13),
+                        stamina = 45 + sonRandom.nextInt(13),
+                        accuracy = 45 + sonRandom.nextInt(13),
+                        heart = 45 + sonRandom.nextInt(13),
+                        counterpunching = 45 + sonRandom.nextInt(13),
+                        clinch = 45 + sonRandom.nextInt(13),
+                        killerInstinct = 45 + sonRandom.nextInt(13),
+                        recovery = 45 + sonRandom.nextInt(13),
+                        durability = 45 + sonRandom.nextInt(13)
+                    ),
+                    record = Record(),
+                    heightCm = career.fighter.heightCm,
+                    weightLbs = career.fighter.weightLbs,
+                    hometown = career.fighter.hometown,
+                    talentLabel = if (hof) "Generational Talent" else "Gifted"
+                )
+                val bestKey = career.fighter.attributes.highestKey()
+                val fatherSpecialty = when (bestKey) {
+                    AttributeKey.POWER, AttributeKey.KILLER_INSTINCT ->
+                        TrainerSpecialty.POWER
+                    AttributeKey.SPEED, AttributeKey.ACCURACY,
+                    AttributeKey.COUNTERPUNCHING ->
+                        TrainerSpecialty.SPEED
+                    AttributeKey.DEFENCE, AttributeKey.CHIN,
+                    AttributeKey.DURABILITY, AttributeKey.RECOVERY ->
+                        TrainerSpecialty.DEFENCE
+                    else -> TrainerSpecialty.CONDITIONING
+                }
+                val fatherTrainer = Trainer(
+                    name = fatherName,
+                    tier = when {
+                        legacy >= 1500 -> TrainerTier.LEGENDARY
+                        legacy >= 1000 -> TrainerTier.EPIC
+                        legacy >= 500 -> TrainerTier.ELITE
+                        else -> TrainerTier.PRO
+                    },
+                    specialty = fatherSpecialty,
+                    personality = TrainerPersonality.MOTIVATOR,
+                    age = career.fighter.age,
+                    quote = "I did it the hard way. Now I will show you how."
+                )
+                val sonCareer = newCareer(sonFighter, career.difficulty)
+                    .copy(
+                        rivalries = career.rivalries,
+                        dynasty = DynastyState(
+                            fatherName = fatherName,
+                            fatherLegacy = legacy
+                        ),
+                        dynastyTrainers = career.dynastyTrainers +
+                            fatherTrainer
+                    )
+                _career.value = sonCareer
+            }
+            PostCareerMode.TRAINER, PostCareerMode.PROMOTER -> {
+                _career.value = career.copy(
+                    retired = true,
+                    hallOfFame = hof,
+                    postCareer = mode
+                )
+            }
+            PostCareerMode.NONE -> {
+                _career.value = career.copy(
+                    retired = true,
+                    hallOfFame = hof
+                )
+            }
+        }
+    }
+
+    // ---------- Milestone 5: file-based saves ----------
+
+    /** Saves the current career and world into a slot (1-3). */
+    fun saveGame(context: Context, slot: Int) {
+        val career = _career.value ?: return
+        SaveManager.save(context, slot, career, _world.value)
+    }
+
+    /** Loads a slot into the live game. Returns false when empty. */
+    fun loadGame(context: Context, slot: Int): Boolean {
+        val loaded = SaveManager.load(context, slot) ?: return false
+        _career.value = loaded.first
+        _world.value = loaded.second
+        _fightSession.value = null
+        _preselectedOpponent.value = null
+        fightApplied = false
+        return true
+    }
+
+    /** One-line summaries of slots 1-3 (or null when empty). */
+    fun listSaves(context: Context): List<SaveManager.SaveInfo?> {
+        return SaveManager.listSaves(context)
+    }
+
+    /** Deletes a save slot. */
+    fun deleteSave(context: Context, slot: Int) {
+        SaveManager.delete(context, slot)
     }
 
     /** Rivalries never expire: entries stay forever, heat only moves. */

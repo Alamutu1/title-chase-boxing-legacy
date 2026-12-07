@@ -77,6 +77,10 @@ data class Attributes(
         AttributeKey.HEART to heart,
         AttributeKey.CLINCH to clinch
     )
+
+    /** The fighter's single best attribute key. */
+    fun highestKey(): AttributeKey =
+        toList().maxByOrNull { it.second }?.first ?: AttributeKey.POWER
 }
 
 enum class Ability(
@@ -249,11 +253,29 @@ data class CareerState(
     val winStreak: Int = 0,
     val consecutiveLosses: Int = 0,
     val campDoneThisMonth: Boolean = false,
-    val retired: Boolean = false
+    val retired: Boolean = false,
+    /** Milestone 5: competitions, promoter, stable, ring walk, legacy. */
+    val competitions: CompetitionState = CompetitionState(),
+    val promoter: Promoter? = null,
+    val stable: List<StableFighter> = emptyList(),
+    val entranceStyle: EntranceStyle = EntranceStyle.QUIET_FOCUS,
+    val entranceMusic: EntranceMusic = EntranceMusic.HYPE_ANTHEM,
+    val amateur: AmateurState = AmateurState(),
+    val postCareer: PostCareerMode = PostCareerMode.NONE,
+    val dynasty: DynastyState? = null,
+    val hallOfFame: Boolean = false,
+    val dynastyTrainers: List<Trainer> = emptyList()
 )
 
-fun newCareer(fighter: Fighter, difficulty: Difficulty): CareerState =
-    CareerState(
+fun newCareer(fighter: Fighter, difficulty: Difficulty): CareerState {
+    // Every career starts in the amateur phase: the Olympic hopeful starts
+    // 12-1, everyone else 0-0. The phase ends at the first pro fight.
+    val amateur = if (fighter.origin == Origin.OLYMPIC_HOPEFUL) {
+        AmateurState(record = Record(wins = 12, losses = 1), phaseActive = true)
+    } else {
+        AmateurState(record = Record(), phaseActive = true)
+    }
+    return CareerState(
         fighter = fighter,
         difficulty = difficulty,
         cash = difficulty.startingCash,
@@ -265,5 +287,7 @@ fun newCareer(fighter: Fighter, difficulty: Difficulty): CareerState =
         year = 1960,
         trainerName = "Angelo Dundee",
         managerName = "Chris Dundee",
-        trainer = TRAINER_POOL.firstOrNull { it.name == "Angelo Dundee" }
+        trainer = TRAINER_POOL.firstOrNull { it.name == "Angelo Dundee" },
+        amateur = amateur
     )
+}

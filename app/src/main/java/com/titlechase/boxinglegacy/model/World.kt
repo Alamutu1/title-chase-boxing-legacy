@@ -49,7 +49,9 @@ data class WorldState(
     val fighters: List<RosterFighter>,
     val month: Int,
     val year: Int,
-    val news: List<NewsItem>
+    val news: List<NewsItem>,
+    /** Milestone 5: who holds each belt in the world (not the player). */
+    val belts: List<BeltHolder> = emptyList()
 ) {
     /** Ranking is the fighter's index + 1 in the rating-sorted list, or null if absent. */
     fun rankOf(name: String): Int? =

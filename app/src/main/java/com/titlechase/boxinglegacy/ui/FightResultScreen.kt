@@ -312,21 +312,10 @@ fun FightResultScreen(
             colors = CardDefaults.cardColors(containerColor = NavySurface)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = "HIGHLIGHT REEL",
-                    color = Gold,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = outcome.bestPunch,
-                    color = TextPrimary,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = "Replay it in the 2D fight view — coming in Milestone 5.",
-                    color = TextSecondary,
-                    fontSize = 12.sp
+                HighlightReel2D(
+                    bestPunch = outcome.bestPunch,
+                    playerName = playerName,
+                    oppName = opponent.name
                 )
             }
         }

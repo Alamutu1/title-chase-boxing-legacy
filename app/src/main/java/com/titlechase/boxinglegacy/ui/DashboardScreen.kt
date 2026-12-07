@@ -47,7 +47,13 @@ enum class MenuDestination(val title: String, val milestone: Int) {
     ARRANGE_FIGHT("Arrange Fight", 3),
     ADVANCE_MONTH("Advance Month", 2),
     TRAINING_CAMP("Training Camp", 4),
-    SAVE_LOAD("Save / Load", 5)
+    SAVE_LOAD("Save / Load", 5),
+    COMPETITIONS("Competitions", 5),
+    DYNASTY("Dynasty & Legacy", 5),
+    AMATEUR("Amateur Career", 5),
+    RING_WALK("Ring Walk", 5),
+    STABLE("My Stable", 5),
+    PROMOTER("Promoter", 5)
 }
 
 /**

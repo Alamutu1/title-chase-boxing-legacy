@@ -33,7 +33,9 @@ fun startSession(
     playerPurse: Long,
     oppPurse: Long,
     badBlood: Int,
-    condition: Int
+    condition: Int,
+    moraleBoost: Int = 0,
+    judges: List<Judge> = emptyList()
 ): FightSession {
     val startStamina = (60 + condition * 0.4).roundToInt().coerceIn(60, 100)
     return FightSession(
@@ -59,7 +61,9 @@ fun startSession(
         judgeOpp = listOf(0, 0, 0),
         stats = CompuboxStats(),
         outcome = null,
-        bestPunch = ""
+        bestPunch = "",
+        moraleBoost = moraleBoost,
+        judges = judges
     )
 }
 
@@ -266,6 +270,16 @@ fun simulateRound(
         )
     }
 
+    // Milestone 5: the ring walk lifts round 1 when the crowd is behind you.
+    if (round == 1 && session.moraleBoost > 0) {
+        lines += CommentaryLine(
+            time = "2:59",
+            text = "The crowd roars as you make your ring walk!",
+            goodForPlayer = true,
+            big = false
+        )
+    }
+
     var playerHealth = session.playerHealth
     var oppHealth = session.oppHealth
     var playerStamina = session.playerStamina
@@ -312,7 +326,9 @@ fun simulateRound(
             val isBig = random.nextDouble() < 0.16
             val base = if (isBig) random.nextInt(10, 17) else random.nextInt(3, 9)
             val aggression = if (round == 1) session.playerAggression else 0
-            val raw = base + strategy.powerMod / 2 + session.rallyBoost + aggression
+            val morale = if (round == 1) session.moraleBoost else 0
+            val raw = base + strategy.powerMod / 2 + session.rallyBoost +
+                aggression + morale
             val damage = (raw * styleDamageMult(playerStyle) *
                 difficultyPlayerDamage(difficulty)).roundToInt()
                 .coerceAtLeast(1)
@@ -562,14 +578,19 @@ fun simulateRound(
         else -> 0
     }
     val knockdownEdge = oppKnockdowns - playerKnockdowns
-    val bias = homeBias(difficulty)
     val newJudgePlayer = session.judgePlayer.toMutableList()
     val newJudgeOpp = session.judgeOpp.toMutableList()
     var playerRoundsWon = session.playerRoundsWon
     var oppRoundsWon = session.oppRoundsWon
     for (judge in 0..2) {
+        // Milestone 5: each judge leans by their own bias, blended with
+        // the difficulty's home bias. A strict judge scores close rounds
+        // the other way.
+        val judgeLean = session.judges.getOrNull(judge)?.lean ?: 0.5
+        val leanProb = ((judgeLean + homeBias(difficulty)) / 2.0)
+            .coerceIn(0.1, 0.9)
         val lean = if (roundWinner == 0) {
-            if (random.nextDouble() < bias) 1 else -1
+            if (random.nextDouble() < leanProb) 1 else -1
         } else {
             roundWinner
         }
@@ -632,6 +653,10 @@ fun simulateRound(
 /**
  * Decides a fight that went the distance. Returns the outcome; on Hard a
  * clear player win can rarely be robbed (telegraphed on the weigh-in screen).
+ *
+ * Milestone 5: three named judges score the fight, each with their own
+ * lean. A judge who leans the home fighter scores close rounds your way;
+ * a strict judge does not.
  */
 fun decideFight(
     session: FightSession,
@@ -669,7 +694,13 @@ fun decideFight(
         controversial = true
     }
     if (draw) playerWon = false
-    return buildOutcome(session, playerWon, draw, method, scorecardTexts, controversial)
+    // The three judges for this fight were picked at the weigh-in.
+    val judges = session.judges.ifEmpty { JUDGE_POOL.take(3) }
+    return buildOutcome(
+        session, playerWon, draw, method, scorecardTexts, controversial,
+        judgeNames = judges.map { it.name },
+        judgeScores = scorecardTexts
+    )
 }
 
 /** Builds the outcome for a stoppage inside the distance. */
@@ -694,7 +725,9 @@ private fun buildOutcome(
     draw: Boolean,
     method: FightMethod,
     scorecardTexts: List<String>,
-    controversial: Boolean
+    controversial: Boolean,
+    judgeNames: List<String> = emptyList(),
+    judgeScores: List<String> = emptyList()
 ): FightOutcome {
     val koBonus = if (method == FightMethod.KO || method == FightMethod.TKO) 60 else 0
     val followersChange = when {
@@ -718,7 +751,9 @@ private fun buildOutcome(
         oppPurse = session.oppPurse,
         oldRank = 0,
         newRank = 0,
-        followersChange = followersChange
+        followersChange = followersChange,
+        judgeNames = judgeNames,
+        judgeScores = judgeScores
     )
 }
 

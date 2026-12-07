@@ -149,6 +149,17 @@ fun LiveFightScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Milestone 5: the simple 2D fight view — the picture of the fight.
+        FightView2D(
+            playerHealth = session.playerStamina,
+            oppHealth = session.oppStamina,
+            lastLine = lines.take(shownCount).lastOrNull(),
+            playerName = playerName,
+            oppName = session.opponent.name
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         Column(
             modifier = Modifier
                 .weight(1f)
