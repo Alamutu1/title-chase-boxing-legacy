@@ -412,6 +412,11 @@ object SaveManager {
         root.put("trainerBond", c.trainerBond)
         root.put("trainerBondCutUsed", c.trainerBondCutUsed)
         root.put("firstTitleWithTrainer", c.firstTitleWithTrainer)
+        // v2.1: latest award, new records and vacant belts — all
+        // optional on load, so older saves load with none.
+        root.put("latestAward", c.latestAward ?: JSONObject.NULL)
+        root.put("newRecords", JSONArray(c.newRecords))
+        root.put("vacantBelts", JSONArray(c.vacantBelts.map { it.name }))
         // v2 challenges: pending challenges, all optional on load so
         // older saves load with none.
         root.put("challenges", JSONArray(c.challenges.map { ch ->
@@ -763,6 +768,22 @@ object SaveManager {
                 completedGoalIds += arr.optString(i)
             }
         }
+        // v2.1: latest award, new records and vacant belts — all
+        // optional, so older saves load with none.
+        val latestAward =
+            if (o.isNull("latestAward")) null else o.optString("latestAward")
+        val newRecords = mutableListOf<String>()
+        o.optJSONArray("newRecords")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                newRecords += arr.optString(i)
+            }
+        }
+        val vacantBelts = mutableListOf<BeltOrg>()
+        o.optJSONArray("vacantBelts")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                vacantBelts += enumOr(arr.optString(i), BeltOrg.WBC)
+            }
+        }
         // v2 accurate money: every field optional, so saves written
         // before this build load with an empty ledger and zero
         // counters. A ledger longer than 60 is trimmed to the
@@ -885,6 +906,9 @@ object SaveManager {
             trainerBond = o.optInt("trainerBond"),
             trainerBondCutUsed = o.optBoolean("trainerBondCutUsed"),
             firstTitleWithTrainer = o.optBoolean("firstTitleWithTrainer"),
+            latestAward = latestAward,
+            newRecords = newRecords,
+            vacantBelts = vacantBelts,
             moneyLedger = moneyLedger.takeLast(60),
             trainerUnpaidMonths = o.optInt("trainerUnpaidMonths"),
             cutmanUnpaidMonths = o.optInt("cutmanUnpaidMonths"),
