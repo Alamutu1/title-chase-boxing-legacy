@@ -47,6 +47,10 @@ private const val CUT_HEALTH_GATE = 80
 private const val SWELLING_CHANCE = 0.04
 private const val SWELLING_HEALTH_GATE = 50
 private const val SWELLING_HIT_PENALTY = 0.03
+/** A clinch ties the men up in an exchange; the man with the higher
+ * Clinch controls it (see the clinch block in simulateRound). */
+private const val CLINCH_CHANCE = 0.12
+private const val CLINCH_DAMAGE_MULT = 0.85
 /** While cut, the victim takes +10% damage. */
 private const val CUT_DAMAGE_MULT = 1.1
 /** Doctor stoppage on a cut with low health; the opponent's corner has
@@ -123,6 +127,25 @@ private fun opponentTraitMult(victimChin: Int): Double = when {
     victimChin <= 45 -> 1.5
     else -> 1.0
 }
+
+/**
+ * Durability: a durable man absorbs punishment — damage he takes is
+ * reduced by up to 25% (durability 99 -> x0.75, durability 50 -> x0.875,
+ * durability 1 -> ~x1.0). Applied on top of the Chin factor, but the
+ * two together never cut damage below half (the call sites clamp
+ * chinFactor * durabilityFactor to 0.50..1.0), so a high-Chin,
+ * high-Durability man is tough, never near-invincible.
+ */
+private fun durabilityFactor(durability: Int): Double =
+    (1.0 - durability / 400.0).coerceIn(0.75, 1.0)
+
+/**
+ * Power: a puncher's shots hurt more. Power 50 is neutral (x1.0),
+ * power 99 hits at x1.245, power 1 at x0.755 — clamped to 0.75..1.25,
+ * so no one-shot kills and difficulty fairness is unchanged.
+ */
+private fun powerDamageFactor(power: Int): Double =
+    (0.75 + power / 200.0).coerceIn(0.75, 1.25)
 
 /**
  * Beat-the-count chance. Chin, heart and recovery help; the health
@@ -615,16 +638,60 @@ fun simulateRound(
         val time = times.getOrElse(exchange) { "0:30" }
 
         // ---- Player attacks ----
-        // A swollen eye costs -0.03 hit chance for the rest of the fight.
+        // Slow Starter (-0.05, round 1 only) and a swollen eye (-0.03)
+        // are INDEPENDENT penalties on the attacker's own hit chance.
+        // They used to be chained as `- if (...) ... else ... - if (...)`,
+        // where Kotlin reads the second penalty into the first if's
+        // else branch: with Slow Starter the swelling was ignored,
+        // without it the swelling ADDED hit chance. Separate vals
+        // keep both applying, each to the right man.
+        val playerSlowStartPenalty = if (slowStart) 0.05 else 0.0
+        val playerSwellingPenalty =
+            if (playerSwelling) SWELLING_HIT_PENALTY else 0.0
         val playerHitChance = (
             0.45 +
                 (playerAttrs.accuracy + playerAttrs.speed -
                     oppAttrs.defence - oppAttrs.speed) * 0.004 +
                 styleHitBonus(playerStyle) - styleEvasion(oppStyle) +
                 strategy.accuracyMod * 0.01 -
-                if (slowStart) 0.05 else 0.0 -
-                if (playerSwelling) SWELLING_HIT_PENALTY else 0.0
+                playerSlowStartPenalty - playerSwellingPenalty
             ).coerceIn(0.15, 0.85)
+
+        // ---- Clinch ----
+        // Clinch: the man with the higher Clinch controls the tie-up.
+        // He takes 15% less damage from the other man's punches this
+        // exchange (applied at the damage sites below) and wears the
+        // other man down a little (stamina). A tied Clinch is a
+        // neutral tie-up: no controller, no effect, no line.
+        var clinchController = 0 // 1 = player controls, -1 = opponent controls
+        if (random.nextDouble() < CLINCH_CHANCE) {
+            val clinchDiff = playerAttrs.clinch - oppAttrs.clinch
+            if (clinchDiff > 0) {
+                clinchController = 1
+                oppStamina =
+                    (oppStamina - (2 + clinchDiff / 25)).coerceAtLeast(5)
+                lines += CommentaryLine(
+                    time = time,
+                    text = "You tie ${session.opponent.name} up in a " +
+                        "clinch — he cannot get his punches off!",
+                    goodForPlayer = true,
+                    big = false,
+                    action = FightAction.CLINCH
+                )
+            } else if (clinchDiff < 0) {
+                clinchController = -1
+                playerStamina =
+                    (playerStamina - (2 + (-clinchDiff) / 25)).coerceAtLeast(5)
+                lines += CommentaryLine(
+                    time = time,
+                    text = "${session.opponent.name} ties you up in a " +
+                        "clinch — you cannot get your punches off!",
+                    goodForPlayer = false,
+                    big = false,
+                    action = FightAction.CLINCH
+                )
+            }
+        }
         val playerLands = random.nextDouble() < playerHitChance
         stats = stats.copy(playerThrown = stats.playerThrown + 1)
         if (playerLands) {
@@ -635,10 +702,19 @@ fun simulateRound(
             val raw = base + strategy.powerMod / 2 + session.rallyBoost +
                 aggression + morale
             val damage = (raw * styleDamageMult(playerStyle) *
-                difficultyPlayerDamage(difficulty)).roundToInt()
+                difficultyPlayerDamage(difficulty) *
+                powerDamageFactor(playerAttrs.power)).roundToInt()
                 .coerceAtLeast(1)
             val chinFactor = (1.0 - oppAttrs.chin / 220.0).coerceIn(0.55, 1.0)
-            var dealt = (damage * chinFactor).roundToInt().coerceAtLeast(1)
+            // Durability absorbs punishment: Chin and Durability
+            // together never cut damage below half (see durabilityFactor).
+            val defenceFactor = (chinFactor *
+                durabilityFactor(oppAttrs.durability)).coerceIn(0.50, 1.0)
+            var dealt = (damage * defenceFactor).roundToInt().coerceAtLeast(1)
+            // The man controlling the clinch takes less damage.
+            if (clinchController < 0) {
+                dealt = (dealt * CLINCH_DAMAGE_MULT).roundToInt().coerceAtLeast(1)
+            }
             // A cut eye bleeds: every clean shot hurts more while it is open.
             if (oppCut) {
                 dealt = (dealt * CUT_DAMAGE_MULT).roundToInt().coerceAtLeast(1)
@@ -919,14 +995,19 @@ fun simulateRound(
         if (ended) break
 
         // ---- Opponent attacks ----
-        // A swollen eye costs -0.03 hit chance for the rest of the fight.
+        // Opponents carry no trait list, so there is no Slow Starter
+        // on this side; only the opponent's own swollen eye penalises
+        // his own hit chance (-0.03). Kept as a separate val, like the
+        // player's, so the two penalties can never collapse into one
+        // if-expression again.
+        val oppSwellingPenalty =
+            if (oppSwelling) SWELLING_HIT_PENALTY else 0.0
         val oppHitChance = (
             0.45 +
                 (oppAttrs.accuracy + oppAttrs.speed -
                     playerAttrs.defence - playerAttrs.speed) * 0.004 +
                 styleHitBonus(oppStyle) - styleEvasion(playerStyle) -
-                strategy.defenceMod * 0.01 -
-                if (oppSwelling) SWELLING_HIT_PENALTY else 0.0
+                strategy.defenceMod * 0.01 - oppSwellingPenalty
             ).coerceIn(0.15, 0.85)
         val oppLands = random.nextDouble() < oppHitChance
         stats = stats.copy(oppThrown = stats.oppThrown + 1)
@@ -935,10 +1016,19 @@ fun simulateRound(
             val base = if (isBig) random.nextInt(9, 16) else random.nextInt(3, 9)
             val aggression = if (round == 1) session.oppAggression else 0
             var damage = ((base + aggression) * styleDamageMult(oppStyle) *
-                difficultyOppDamage(difficulty))
+                difficultyOppDamage(difficulty) *
+                powerDamageFactor(oppAttrs.power))
                 .roundToInt().coerceAtLeast(1)
             val chinFactor = (1.0 - playerAttrs.chin / 220.0).coerceIn(0.55, 1.0)
-            damage = (damage * chinFactor).roundToInt().coerceAtLeast(1)
+            // Durability absorbs punishment: Chin and Durability
+            // together never cut damage below half (see durabilityFactor).
+            val defenceFactor = (chinFactor *
+                durabilityFactor(playerAttrs.durability)).coerceIn(0.50, 1.0)
+            damage = (damage * defenceFactor).roundToInt().coerceAtLeast(1)
+            // The man controlling the clinch takes less damage.
+            if (clinchController > 0) {
+                damage = (damage * CLINCH_DAMAGE_MULT).roundToInt().coerceAtLeast(1)
+            }
             if (ironChin) damage = (damage * 0.7).roundToInt().coerceAtLeast(1)
             if (glassJaw) damage = (damage * 1.4).roundToInt()
             if (bigHeart && playerHealth < 30) {
