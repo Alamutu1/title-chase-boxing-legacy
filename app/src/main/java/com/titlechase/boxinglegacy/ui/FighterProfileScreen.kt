@@ -89,7 +89,12 @@ fun FighterProfileScreen(
     val roster = world.fighters.find { it.name == fighterName }
     val rosterRank = world.fighters.indexOfFirst { it.name == fighterName } + 1
 
-    ScreenScaffold(section = SectionId.RANKINGS, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.RANKINGS,
+        onBack = onBack,
+        hint = "Study the record, the style, and the belts here, " +
+            "then tap a name to open another fighter."
+    ) {
         when {
             isPlayer -> PlayerProfile(
                 career = career,
