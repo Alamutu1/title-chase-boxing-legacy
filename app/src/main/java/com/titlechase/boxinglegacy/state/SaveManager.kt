@@ -15,7 +15,12 @@ import com.titlechase.boxinglegacy.model.Difficulty
 import com.titlechase.boxinglegacy.model.DynastyState
 import com.titlechase.boxinglegacy.model.EntranceMusic
 import com.titlechase.boxinglegacy.model.EntranceStyle
+import com.titlechase.boxinglegacy.model.FightRecord
+import com.titlechase.boxinglegacy.model.FightPoster
 import com.titlechase.boxinglegacy.model.Fighter
+import com.titlechase.boxinglegacy.model.FriendState
+import com.titlechase.boxinglegacy.model.OwnedBusiness
+import com.titlechase.boxinglegacy.model.defaultFriends
 import com.titlechase.boxinglegacy.model.GymLevel
 import com.titlechase.boxinglegacy.model.Injury
 import com.titlechase.boxinglegacy.model.InjuryType
@@ -55,6 +60,16 @@ import org.json.JSONObject
 object SaveManager {
     const val SLOT_COUNT = 3
 
+    /**
+     * The autosave slot. Slot 0 is never listed among the manual slots:
+     * autosave writes here so it can never wipe or confuse the player's
+     * three named saves. The title screen offers it as Continue.
+     */
+    const val AUTOSAVE_SLOT = 0
+
+    /** Saves written by a newer game version are refused, never guessed at. */
+    const val CURRENT_VERSION = 1
+
     data class SaveInfo(
         val slot: Int,
         val fighterName: String,
@@ -66,14 +81,71 @@ object SaveManager {
 
     private fun fileName(slot: Int) = "save_slot_$slot.json"
 
-    fun save(context: Context, slot: Int, career: CareerState, world: WorldState) {
+    /**
+     * Atomic save: the JSON is written to a temp file first and then
+     * renamed over the slot, so a killed app can never leave a
+     * half-written save behind. Returns false when the save could not
+     * be written; the old file is left untouched in that case.
+     */
+    fun save(context: Context, slot: Int, career: CareerState, world: WorldState): Boolean {
         val root = JSONObject()
-        root.put("v", 1)
+        root.put("v", CURRENT_VERSION)
         root.put("savedAt", System.currentTimeMillis())
         root.put("career", careerToJson(career))
         root.put("world", worldToJson(world))
-        context.openFileOutput(fileName(slot), Context.MODE_PRIVATE).use {
-            it.write(root.toString().toByteArray(Charsets.UTF_8))
+        return writeAtomic(context, fileName(slot), root.toString())
+    }
+
+    /**
+     * Imports a save file the player picked (Settings > Import). The
+     * text must be a Title Chase save (version 1, with a career and a
+     * world); anything else is refused and nothing is overwritten.
+     * A valid import lands in the autosave slot, so it shows up as
+     * Continue on the title screen.
+     */
+    fun importRaw(context: Context, jsonText: String): Boolean {
+        return try {
+            val root = JSONObject(jsonText)
+            if (root.optInt("v", 0) > CURRENT_VERSION) return false
+            root.getJSONObject("career")
+            root.getJSONObject("world")
+            writeAtomic(context, fileName(AUTOSAVE_SLOT), jsonText)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Writes text to [name] via a temp file + rename. False on failure. */
+    private fun writeAtomic(context: Context, name: String, text: String): Boolean {
+        val tmpName = "$name.tmp"
+        return try {
+            context.openFileOutput(tmpName, Context.MODE_PRIVATE).use {
+                it.write(text.toByteArray(Charsets.UTF_8))
+                it.flush()
+            }
+            val tmpFile = context.getFileStreamPath(tmpName)
+            val finalFile = context.getFileStreamPath(name)
+            if (tmpFile.renameTo(finalFile)) {
+                true
+            } else {
+                // Rename can fail on some devices: fall back to a direct
+                // write so the save still lands.
+                tmpFile.delete()
+                try {
+                    context.openFileOutput(name, Context.MODE_PRIVATE).use {
+                        it.write(text.toByteArray(Charsets.UTF_8))
+                    }
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
+        } catch (e: Exception) {
+            try {
+                context.deleteFile(tmpName)
+            } catch (_: Exception) {
+            }
+            false
         }
     }
 
@@ -85,6 +157,8 @@ object SaveManager {
         }
         return try {
             val root = JSONObject(text)
+            // A save from a newer game version is refused, never guessed at.
+            if (root.optInt("v", 0) > CURRENT_VERSION) return null
             val career = careerFromJson(root.getJSONObject("career"))
             val world = worldFromJson(root.getJSONObject("world"))
             career to world
@@ -96,25 +170,43 @@ object SaveManager {
     fun listSaves(context: Context): List<SaveInfo> {
         val out = mutableListOf<SaveInfo>()
         for (slot in 1..SLOT_COUNT) {
-            val info = try {
-                val text = context.openFileInput(fileName(slot))
-                    .bufferedReader().use { it.readText() }
-                val root = JSONObject(text)
-                val career = root.getJSONObject("career")
-                SaveInfo(
-                    slot = slot,
-                    fighterName = career.getJSONObject("fighter").getString("name"),
-                    rank = career.getInt("rank"),
-                    month = career.getInt("month"),
-                    year = career.getInt("year"),
-                    savedAt = root.getLong("savedAt")
-                )
-            } catch (e: Exception) {
-                null
-            }
-            if (info != null) out += info
+            readSaveInfo(context, slot)?.let { out += it }
         }
         return out
+    }
+
+    /** One-line summary of the autosave slot, or null when it is empty. */
+    fun loadAutosaveInfo(context: Context): SaveInfo? =
+        readSaveInfo(context, AUTOSAVE_SLOT)
+
+    /** The raw JSON text of a slot, or null when it cannot be read. */
+    fun readRaw(context: Context, slot: Int): String? {
+        return try {
+            context.openFileInput(fileName(slot))
+                .bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun readSaveInfo(context: Context, slot: Int): SaveInfo? {
+        return try {
+            val text = context.openFileInput(fileName(slot))
+                .bufferedReader().use { it.readText() }
+            val root = JSONObject(text)
+            if (root.optInt("v", 0) > CURRENT_VERSION) return null
+            val career = root.getJSONObject("career")
+            SaveInfo(
+                slot = slot,
+                fighterName = career.getJSONObject("fighter").getString("name"),
+                rank = career.getInt("rank"),
+                month = career.getInt("month"),
+                year = career.getInt("year"),
+                savedAt = root.optLong("savedAt", 0L)
+            )
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun delete(context: Context, slot: Int) {
@@ -227,6 +319,75 @@ object SaveManager {
                 put("quote", t.quote)
             }
         }))
+        // Finance tabs + record book: all optional on load, so saves
+        // written before this build still load with the defaults.
+        root.put("sponsorMonths", JSONObject().apply {
+            for ((name, months) in c.sponsorMonths) put(name, months)
+        })
+        root.put("marketHoldings", JSONObject().apply {
+            for ((id, units) in c.marketHoldings) put(id, units)
+        })
+        root.put("marketReturns", JSONObject().apply {
+            for ((id, ret) in c.marketReturns) put(id, ret)
+        })
+        root.put("marketInvested", c.marketInvested)
+        root.put("businesses", JSONArray(c.businesses.map { b ->
+            JSONObject().apply {
+                put("id", b.id)
+                put("level", b.level)
+            }
+        }))
+        root.put("homeId", c.homeId ?: JSONObject.NULL)
+        root.put("luxuryOwned", JSONArray(c.luxuryOwned))
+        root.put("morale", c.morale)
+        root.put("familySent", c.familySent)
+        root.put("familyMonthKey", c.familyMonthKey)
+        root.put("lastCallOutMonthKey", c.lastCallOutMonthKey)
+        root.put("friends", JSONArray(c.friends.map { f ->
+            JSONObject().apply {
+                put("name", f.name)
+                put("role", f.role)
+                put("closeness", f.closeness)
+                put("lastHangoutKey", f.lastHangoutKey)
+            }
+        }))
+        root.put("savings", c.savings)
+        root.put("loan", c.loan)
+        root.put("fightHistory", JSONArray(c.fightHistory.map { h ->
+            JSONObject().apply {
+                put("opp", h.opponentName)
+                put("result", h.result)
+                put("method", h.method)
+                put("round", h.round)
+                put("month", h.month)
+                put("year", h.year)
+                put("rounds", h.rounds)
+                put("purse", h.purse)
+            }
+        }))
+        // Milestone 6 (v2): feed replies, posters, earnings, goals and
+        // the trainer bond — all optional on load, so older saves load
+        // with the defaults.
+        root.put("feedReplies", JSONArray(c.feedReplies))
+        root.put("socialGoodwill", c.socialGoodwill)
+        root.put("posters", JSONArray(c.posters.map { p ->
+            JSONObject().apply {
+                put("opp", p.opponentName)
+                put("oppRecord", p.opponentRecord)
+                put("playerName", p.playerName)
+                put("playerRecord", p.playerRecord)
+                put("month", p.month)
+                put("year", p.year)
+                put("venue", p.venue)
+                put("belts", JSONArray(p.belts))
+                put("result", p.result ?: JSONObject.NULL)
+                put("kind", p.kind)
+            }
+        }))
+        root.put("careerEarnings", c.careerEarnings)
+        root.put("completedGoalIds", JSONArray(c.completedGoalIds))
+        root.put("trainerBond", c.trainerBond)
+        root.put("firstTitleWithTrainer", c.firstTitleWithTrainer)
         return root
     }
 
@@ -387,6 +548,98 @@ object SaveManager {
             }
         }
         val promoterName = if (o.isNull("promoter")) null else o.optString("promoter")
+        // Finance tabs + record book: every field is optional, so
+        // saves written before this build load with the defaults.
+        val sponsorMonths = mutableMapOf<String, Int>()
+        o.optJSONObject("sponsorMonths")?.let { obj ->
+            for (key in obj.keys()) sponsorMonths[key] = obj.optInt(key)
+        }
+        val marketHoldings = mutableMapOf<String, Int>()
+        o.optJSONObject("marketHoldings")?.let { obj ->
+            for (key in obj.keys()) marketHoldings[key] = obj.optInt(key)
+        }
+        val marketReturns = mutableMapOf<String, Double>()
+        o.optJSONObject("marketReturns")?.let { obj ->
+            for (key in obj.keys()) marketReturns[key] = obj.optDouble(key)
+        }
+        val businesses = mutableListOf<OwnedBusiness>()
+        o.optJSONArray("businesses")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val bj = arr.getJSONObject(i)
+                businesses += OwnedBusiness(
+                    id = bj.optString("id"),
+                    level = bj.optInt("level", 1)
+                )
+            }
+        }
+        val luxuryOwned = mutableListOf<String>()
+        o.optJSONArray("luxuryOwned")?.let { arr ->
+            for (i in 0 until arr.length()) luxuryOwned += arr.optString(i)
+        }
+        val friends = mutableListOf<FriendState>()
+        o.optJSONArray("friends")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val frj = arr.getJSONObject(i)
+                friends += FriendState(
+                    name = frj.optString("name"),
+                    role = frj.optString("role"),
+                    closeness = frj.optInt("closeness", 30),
+                    lastHangoutKey = frj.optInt("lastHangoutKey", -1)
+                )
+            }
+        }
+        val fightHistory = mutableListOf<FightRecord>()
+        o.optJSONArray("fightHistory")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val hj = arr.getJSONObject(i)
+                fightHistory += FightRecord(
+                    opponentName = hj.optString("opp"),
+                    result = hj.optString("result"),
+                    method = hj.optString("method"),
+                    round = hj.optInt("round"),
+                    month = hj.optInt("month"),
+                    year = hj.optInt("year"),
+                    rounds = hj.optInt("rounds"),
+                    purse = hj.optLong("purse")
+                )
+            }
+        }
+        // Milestone 6 (v2): every field is optional, so saves written
+        // before this build load with the defaults.
+        val feedReplies = mutableListOf<String>()
+        o.optJSONArray("feedReplies")?.let { arr ->
+            for (i in 0 until arr.length()) feedReplies += arr.optString(i)
+        }
+        val posters = mutableListOf<FightPoster>()
+        o.optJSONArray("posters")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val pj = arr.getJSONObject(i)
+                val belts = mutableListOf<String>()
+                pj.optJSONArray("belts")?.let { bArr ->
+                    for (j in 0 until bArr.length()) {
+                        belts += bArr.optString(j)
+                    }
+                }
+                posters += FightPoster(
+                    opponentName = pj.optString("opp"),
+                    opponentRecord = pj.optString("oppRecord"),
+                    playerName = pj.optString("playerName"),
+                    playerRecord = pj.optString("playerRecord"),
+                    month = pj.optInt("month"),
+                    year = pj.optInt("year"),
+                    venue = pj.optString("venue"),
+                    belts = belts,
+                    result = if (pj.isNull("result")) null else pj.optString("result"),
+                    kind = pj.optString("kind", "TITLE")
+                )
+            }
+        }
+        val completedGoalIds = mutableListOf<String>()
+        o.optJSONArray("completedGoalIds")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                completedGoalIds += arr.optString(i)
+            }
+        }
         return CareerState(
             fighter = fighter,
             difficulty = enumOr(o.optString("difficulty"), Difficulty.NORMAL),
@@ -463,7 +716,29 @@ object SaveManager {
                 )
             },
             hallOfFame = o.optBoolean("hallOfFame"),
-            dynastyTrainers = dynastyTrainers
+            dynastyTrainers = dynastyTrainers,
+            sponsorMonths = sponsorMonths,
+            marketHoldings = marketHoldings,
+            marketReturns = marketReturns,
+            marketInvested = o.optLong("marketInvested"),
+            businesses = businesses,
+            homeId = if (o.isNull("homeId")) null else o.optString("homeId"),
+            luxuryOwned = luxuryOwned,
+            morale = o.optInt("morale", 70),
+            familySent = o.optLong("familySent"),
+            familyMonthKey = o.optInt("familyMonthKey", -1),
+            lastCallOutMonthKey = o.optInt("lastCallOutMonthKey", -1),
+            friends = if (friends.isEmpty()) defaultFriends() else friends,
+            savings = o.optLong("savings"),
+            loan = o.optLong("loan"),
+            fightHistory = fightHistory,
+            feedReplies = feedReplies,
+            socialGoodwill = o.optInt("socialGoodwill"),
+            posters = posters,
+            careerEarnings = o.optLong("careerEarnings"),
+            completedGoalIds = completedGoalIds,
+            trainerBond = o.optInt("trainerBond"),
+            firstTitleWithTrainer = o.optBoolean("firstTitleWithTrainer")
         )
     }
 

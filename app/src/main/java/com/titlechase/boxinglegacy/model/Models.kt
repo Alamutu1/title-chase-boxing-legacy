@@ -264,7 +264,46 @@ data class CareerState(
     val postCareer: PostCareerMode = PostCareerMode.NONE,
     val dynasty: DynastyState? = null,
     val hallOfFame: Boolean = false,
-    val dynastyTrainers: List<Trainer> = emptyList()
+    val dynastyTrainers: List<Trainer> = emptyList(),
+    /** Finance tabs: sponsor loyalty (months each deal has run). */
+    val sponsorMonths: Map<String, Int> = emptyMap(),
+    /** Markets: units held, cumulative returns, and cash put in. */
+    val marketHoldings: Map<String, Int> = emptyMap(),
+    val marketReturns: Map<String, Double> = emptyMap(),
+    val marketInvested: Long = 0L,
+    /** Businesses owned (id + level), the home lived in, luxury owned. */
+    val businesses: List<OwnedBusiness> = emptyList(),
+    val homeId: String? = null,
+    val luxuryOwned: List<String> = emptyList(),
+    /** Morale: family and friends raise it, losing streaks lower it. */
+    val morale: Int = 70,
+    val familySent: Long = 0L,
+    /** year*12+month of the last family time, so it is once a month. */
+    val familyMonthKey: Int = -1,
+    /** year*12+month of the last call-out, so it is once a month. */
+    val lastCallOutMonthKey: Int = -1,
+    val friends: List<FriendState> = defaultFriends(),
+    /** Bank: savings earn interest, loans charge it. */
+    val savings: Long = 0L,
+    val loan: Long = 0L,
+    /** The record book (Career > BOXREC): every professional fight. */
+    val fightHistory: List<FightRecord> = emptyList(),
+    /** Milestone 6 (v2): the living social feed — post ids already
+     * answered, and goodwill built up by respectful replies. */
+    val feedReplies: List<String> = emptyList(),
+    val socialGoodwill: Int = 0,
+    /** Milestone 6 (v2): saved fight posters, newest first. */
+    val posters: List<FightPoster> = emptyList(),
+    /** Milestone 6 (v2): career purses banked (net, after team cuts). */
+    val careerEarnings: Long = 0L,
+    /** Milestone 6 (v2): goal ids already celebrated. */
+    val completedGoalIds: List<String> = emptyList(),
+    /** Milestone 6 (v2): the trainer journey — the bond only grows.
+     * A new trainer starts at 10; firing (the player's choice only)
+     * resets it to 0. The trainer never leaves on his own. */
+    val trainerBond: Int = 0,
+    /** Milestone 6 (v2): first belt won with the current trainer. */
+    val firstTitleWithTrainer: Boolean = false
 )
 
 fun newCareer(fighter: Fighter, difficulty: Difficulty): CareerState {
@@ -288,6 +327,9 @@ fun newCareer(fighter: Fighter, difficulty: Difficulty): CareerState {
         trainerName = "Angelo Dundee",
         managerName = "Chris Dundee",
         trainer = TRAINER_POOL.firstOrNull { it.name == "Angelo Dundee" },
+        // v2 Trainer Journey: the starting trainer is pre-hired, so the
+        // bond starts at 10, the same as hireTrainer sets.
+        trainerBond = 10,
         amateur = amateur
     )
 }

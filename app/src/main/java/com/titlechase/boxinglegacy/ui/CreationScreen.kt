@@ -57,6 +57,8 @@ import com.titlechase.boxinglegacy.ui.theme.NavySurfaceLight
 import com.titlechase.boxinglegacy.ui.theme.SectionTitle
 import com.titlechase.boxinglegacy.ui.theme.SelectableCard
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
+import com.titlechase.boxinglegacy.ui.theme.SectionHeader
+import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.TextSecondary
 
 @Composable
@@ -113,19 +115,12 @@ fun CreationScreen(onCareerCreated: (Fighter, Difficulty) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavyBackground)
+            .background(SectionId.CREATION.background)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "CREATE YOUR BOXER",
-            color = Gold,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
+        SectionHeader(SectionId.CREATION, "Create Your Boxer")
 
         // (1) Name and nickname
         OutlinedTextField(

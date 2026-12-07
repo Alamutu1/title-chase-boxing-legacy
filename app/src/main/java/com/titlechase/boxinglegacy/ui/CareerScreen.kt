@@ -1,8 +1,8 @@
 package com.titlechase.boxinglegacy.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,20 +28,524 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.titlechase.boxinglegacy.data.flagEmoji
 import com.titlechase.boxinglegacy.model.CareerState
+import com.titlechase.boxinglegacy.model.FightMethod
+import com.titlechase.boxinglegacy.model.FightRecord
+import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.ui.theme.Gold
-import com.titlechase.boxinglegacy.ui.theme.GoldButton
 import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
-import com.titlechase.boxinglegacy.ui.theme.SectionTitle
+import com.titlechase.boxinglegacy.ui.theme.OswaldFamily
+import com.titlechase.boxinglegacy.ui.theme.SectionCard
+import com.titlechase.boxinglegacy.ui.theme.SectionHeader
+import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.StatTile
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
 import com.titlechase.boxinglegacy.ui.theme.TextSecondary
+import com.titlechase.boxinglegacy.ui.theme.compactMoney
 
 private enum class CareerTab(val label: String) {
     FIGHTS("Fights"),
     BOXREC("Boxrec"),
     RIVALS("Rivals")
+}
+
+/**
+ * Career statistics (own layout and wording): the record in big
+ * coloured boxes, the career stats grid, the belts held, and three
+ * tabs — FIGHTS (upcoming and recent fights), BOXREC (the player's
+ * full record book: every fight, with opponent, result, method,
+ * date and round), RIVALS (the rivalry list). The footer is fixed
+ * at the bottom with BACK, RETIRE (red) and RETIRE & NEW FIGHTER
+ * (purple, starts the dynasty son).
+ * Never a ScreenScaffold here: the three-button footer is custom.
+ */
+@Composable
+fun CareerScreen(
+    career: CareerState,
+    world: WorldState,
+    upcomingOpponent: String?,
+    onRetire: () -> Unit,
+    onRetireAndCreateNew: () -> Unit,
+    onBack: () -> Unit
+) {
+    var selectedTab by remember { mutableStateOf(CareerTab.FIGHTS) }
+    val fighter = career.fighter
+    val record = fighter.record
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NavyBackground)
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+        ) {
+            SectionHeader(section = SectionId.DASHBOARD, title = "Career")
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Record card: wins green, losses red, draws grey.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RecordBox(
+                    label = "WINS",
+                    value = record.wins.toString(),
+                    color = Color(0xFF2E7D32),
+                    modifier = Modifier.weight(1f)
+                )
+                RecordBox(
+                    label = "LOSSES",
+                    value = record.losses.toString(),
+                    color = Color(0xFFC62828),
+                    modifier = Modifier.weight(1f)
+                )
+                RecordBox(
+                    label = "DRAWS",
+                    value = record.draws.toString(),
+                    color = Color(0xFF616161),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Career stats grid: every number is real.
+            val born = career.year - fighter.age
+            val totalInches = (fighter.heightCm / 2.54).toInt()
+            val heightText = "${totalInches / 12}'${totalInches % 12}\""
+            val stats = listOf(
+                "Knockouts" to record.kos.toString(),
+                "Win Streak" to career.winStreak.toString(),
+                "Titles Held" to career.competitions.beltsHeld.size.toString(),
+                "Ranking" to "#${career.rank}",
+                "Born" to born.toString(),
+                "Height" to heightText,
+                "Weight" to "${fighter.weightLbs} lbs",
+                "Hometown" to fighter.hometown,
+                "Net Worth" to compactMoney(career.netWorth),
+                "Fans" to career.followers.toString()
+            )
+            for (row in stats.chunked(2)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for ((label, value) in row) {
+                        StatTile(
+                            label = label,
+                            value = value,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (row.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Belts held.
+            SectionCard(section = SectionId.DASHBOARD) {
+                Text(
+                    text = "🏆 Titles Held",
+                    color = Gold,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                if (career.competitions.beltsHeld.isEmpty()) {
+                    Text(
+                        text = "No belts yet — climb into the top 10 to " +
+                            "challenge for one.",
+                        color = TextSecondary,
+                        fontSize = 14.sp
+                    )
+                } else {
+                    for (org in career.competitions.beltsHeld) {
+                        Text(
+                            text = "🏆 ${org.displayName} Champion",
+                            color = Gold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "${career.competitions.titleDefences} " +
+                            "successful defence(s).",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Tabs: FIGHTS / BOXREC / RIVALS. The selected tab is gold.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (tab in CareerTab.entries) {
+                    Button(
+                        onClick = { selectedTab = tab },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selectedTab == tab) {
+                                Gold
+                            } else {
+                                NavySurface
+                            },
+                            contentColor = if (selectedTab == tab) {
+                                Color.Black
+                            } else {
+                                TextPrimary
+                            }
+                        ),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Text(
+                            text = tab.label,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            when (selectedTab) {
+                CareerTab.FIGHTS -> {
+                    if (upcomingOpponent != null) {
+                        Text(
+                            text = "📅 UPCOMING FIGHT",
+                            color = Gold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "vs $upcomingOpponent — the fight is " +
+                                "booked. Head to Fight Night when you " +
+                                "are ready.",
+                            color = TextPrimary,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                    } else {
+                        Text(
+                            text = "No fight scheduled — arrange one from " +
+                                "the dashboard.",
+                            color = TextSecondary,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+                    Text(
+                        text = "🕐 RECENT FIGHTS",
+                        color = Gold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val recent = career.fightHistory.takeLast(5).reversed()
+                    if (recent.isEmpty()) {
+                        Text(
+                            text = "No fights yet — arrange your first " +
+                                "fight from the dashboard.",
+                            color = TextSecondary,
+                            fontSize = 14.sp
+                        )
+                    } else {
+                        for (fight in recent) {
+                            FightHistoryRow(fight = fight)
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    }
+                }
+                CareerTab.BOXREC -> {
+                    // The record book: every fight, newest first.
+                    Text(
+                        text = "📖 BOXREC — ${fighter.name}",
+                        color = Gold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Your full boxing record: every fight, " +
+                            "with opponent, result, method, date and round.",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (career.fightHistory.isEmpty()) {
+                        Text(
+                            text = "No fights on record yet. Your record " +
+                                "book fills up as you fight — wins, " +
+                                "losses, knockouts, all of it.",
+                            color = TextSecondary,
+                            fontSize = 14.sp
+                        )
+                    } else {
+                        for (fight in career.fightHistory.reversed()) {
+                            FightHistoryRow(fight = fight)
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    val nicknamePart = if (fighter.nickname.isNotBlank()) {
+                        " \"${fighter.nickname}\""
+                    } else {
+                        ""
+                    }
+                    val bio = "${fighter.name}$nicknamePart is a " +
+                        "${fighter.age}-year-old " +
+                        "${fighter.style.displayName} from " +
+                        "${fighter.country}, fighting out of " +
+                        "${fighter.hometown} in the " +
+                        "${fighter.division.displayName} division. " +
+                        "A ${fighter.stance.displayName} with a " +
+                        "${fighter.origin.displayName} background, he is " +
+                        "rated a ${fighter.talentLabel} and holds a " +
+                        "professional record of " +
+                        "${fighter.record.display()}. He trains under " +
+                        "${career.trainerName} and is managed by " +
+                        "${career.managerName}."
+                    Text(text = bio, color = TextPrimary, fontSize = 14.sp)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    InfoRow(label = "Born", value = "c. $born")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    InfoRow(label = "Height", value = heightText)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    InfoRow(label = "Weight", value = "${fighter.weightLbs} lbs")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    InfoRow(label = "Hometown", value = fighter.hometown)
+                }
+                CareerTab.RIVALS -> {
+                    if (career.rivalries.isEmpty()) {
+                        Text(
+                            text = "No rivalries yet — win fights, talk " +
+                                "trash, and someone will hate you soon " +
+                                "enough.",
+                            color = TextSecondary,
+                            fontSize = 14.sp
+                        )
+                    } else {
+                        for (rivalry in career.rivalries
+                            .sortedByDescending { it.badBlood }
+                        ) {
+                            val roster = world.fighters.find {
+                                it.name == rivalry.opponentName
+                            }
+                            val rosterRank = world.fighters.indexOfFirst {
+                                it.name == rivalry.opponentName
+                            } + 1
+                            SectionCard(section = SectionId.DASHBOARD) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (roster != null) {
+                                        Text(
+                                            text = flagEmoji(roster.countryCode),
+                                            fontSize = 15.sp,
+                                            modifier = Modifier.padding(end = 6.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = rivalry.opponentName,
+                                            color = TextPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (roster != null) {
+                                            Text(
+                                                text = "#$rosterRank · " +
+                                                    "${roster.wins}-${roster.losses} " +
+                                                    "(${roster.kos})",
+                                                color = TextSecondary,
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "🔥 ${rivalry.badBlood}",
+                                        color = Color(0xFFFF5252),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "${rivalry.fights} fight(s) · " +
+                                        if (rivalry.fights > 0 &&
+                                            rivalry.badBlood == 0
+                                        ) {
+                                            "Settled 🏁"
+                                        } else {
+                                            "Settle it in the ring."
+                                        },
+                                    color = TextSecondary,
+                                    fontSize = 13.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+                }
+            }
+
+            if (career.retired) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Retired. Your story continues in the Dynasty " +
+                        "screen — as a trainer or a promoter, or through " +
+                        "your son.",
+                    color = TextSecondary,
+                    fontSize = 14.sp
+                )
+            }
+        }
+
+        // Fixed footer: BACK + RETIRE + RETIRE & CREATE NEW FIGHTER.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NavyBackground)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = onBack,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Gold,
+                    contentColor = Color.Black
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = "← BACK",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
+            if (!career.retired) {
+                Button(
+                    onClick = onRetire,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFC62828),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "RETIRE",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+                Button(
+                    onClick = onRetireAndCreateNew,
+                    modifier = Modifier.weight(1.4f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF7B1FA2),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "RETIRE & NEW FIGHTER",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordBox(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .background(color, RoundedCornerShape(12.dp))
+            .padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = value,
+                color = Color.White,
+                fontSize = 28.sp,
+                fontFamily = OswaldFamily,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun FightHistoryRow(fight: FightRecord) {
+    val resultColor = when (fight.result) {
+        "W" -> Color(0xFF66BB6A)
+        "L" -> Color(0xFFFF5252)
+        else -> Gold
+    }
+    val method = if (
+        fight.method == FightMethod.KO.name ||
+        fight.method == FightMethod.TKO.name
+    ) {
+        "${fight.method} R${fight.round}" +
+            if (fight.rounds > 0) "/${fight.rounds}" else ""
+    } else {
+        fight.method
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = fight.opponentName,
+                color = TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "$method · ${monthName(fight.month)} ${fight.year}",
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+        }
+        Text(
+            text = fight.result,
+            color = resultColor,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = OswaldFamily
+        )
+    }
 }
 
 @Composable
@@ -58,175 +564,17 @@ private fun InfoRow(label: String, value: String) {
     }
 }
 
-/**
- * Career statistics: fight record and history, an auto-written Boxrec-style
- * bio, and the current rivalries.
- */
-@Composable
-fun CareerScreen(
-    career: CareerState,
-    onRetire: () -> Unit = {},
-    onBack: () -> Unit
-) {
-    var selectedTab by remember { mutableStateOf(CareerTab.FIGHTS) }
-    val fighter = career.fighter
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NavyBackground)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
-        Text(
-            text = "CAREER",
-            color = Gold,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            for (tab in CareerTab.entries) {
-                FilterChip(
-                    selected = tab == selectedTab,
-                    onClick = { selectedTab = tab },
-                    label = { Text(text = tab.label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Gold,
-                        selectedLabelColor = Color.Black,
-                        containerColor = NavySurface,
-                        labelColor = TextPrimary
-                    )
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        when (selectedTab) {
-            CareerTab.FIGHTS -> {
-                val tiles = listOf(
-                    "Record" to fighter.record.display(),
-                    "Knockouts" to fighter.record.kos.toString(),
-                    "Win Streak" to career.winStreak.toString(),
-                    "Titles Won" to "0",
-                    "Ranking" to "#${career.rank}"
-                )
-                for (row in tiles.chunked(2)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for ((label, value) in row) {
-                            StatTile(
-                                label = label,
-                                value = value,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (row.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                SectionTitle(text = "Fight History")
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "No fights yet — arrange your first fight in Milestone 3.",
-                    color = TextSecondary,
-                    fontSize = 14.sp
-                )
-            }
-
-            CareerTab.BOXREC -> {
-                val nicknamePart = if (fighter.nickname.isNotBlank()) {
-                    " \"${fighter.nickname}\""
-                } else {
-                    ""
-                }
-                val bio = "${fighter.name}$nicknamePart is a ${fighter.age}-year-old " +
-                    "${fighter.style.displayName} from ${fighter.country}, fighting out of " +
-                    "${fighter.hometown} in the ${fighter.division.displayName} division. " +
-                    "A ${fighter.stance.displayName} with a ${fighter.origin.displayName} " +
-                    "background, he is rated a ${fighter.talentLabel} and holds a " +
-                    "professional record of ${fighter.record.display()}. He trains under " +
-                    "${career.trainerName} and is managed by ${career.managerName}. " +
-                    "He begins his professional journey on ${career.difficulty.displayName} " +
-                    "difficulty, with everything still to prove and a long road to the top ahead."
-                Text(
-                    text = bio,
-                    color = TextPrimary,
-                    fontSize = 14.sp
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                InfoRow(label = "Date of birth", value = "Born c. ${career.year - fighter.age}")
-                Spacer(modifier = Modifier.height(8.dp))
-                InfoRow(label = "Height", value = "${fighter.heightCm} cm")
-                Spacer(modifier = Modifier.height(8.dp))
-                InfoRow(label = "Weight", value = "${fighter.weightLbs} lbs")
-                Spacer(modifier = Modifier.height(8.dp))
-                InfoRow(label = "Hometown", value = fighter.hometown)
-            }
-
-            CareerTab.RIVALS -> {
-                if (career.rivalries.isEmpty()) {
-                    Text(
-                        text = "No rivalries yet — win fights, talk trash, " +
-                            "and someone will hate you soon enough.",
-                        color = TextSecondary,
-                        fontSize = 14.sp
-                    )
-                } else {
-                    for (rivalry in career.rivalries) {
-                        Text(
-                            text = "${rivalry.opponentName} — Bad Blood " +
-                                "${rivalry.badBlood} · " +
-                                "${rivalry.fights} fight(s)",
-                            color = TextPrimary,
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        if (!career.retired) {
-            GoldButton(
-                text = "RETIRE",
-                onClick = onRetire,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        } else {
-            Text(
-                text = "Retired. Your story continues in Milestone 5 — " +
-                    "as a trainer or a promoter.",
-                color = TextSecondary,
-                fontSize = 14.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-
-        GoldButton(
-            text = "Back",
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.CenterHorizontally)
-        )
-    }
+private fun monthName(month: Int): String = when (month) {
+    1 -> "January"
+    2 -> "February"
+    3 -> "March"
+    4 -> "April"
+    5 -> "May"
+    6 -> "June"
+    7 -> "July"
+    8 -> "August"
+    9 -> "September"
+    10 -> "October"
+    11 -> "November"
+    else -> "December"
 }

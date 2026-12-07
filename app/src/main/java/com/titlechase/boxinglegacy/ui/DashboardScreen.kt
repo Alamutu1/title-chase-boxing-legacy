@@ -2,6 +2,7 @@ package com.titlechase.boxinglegacy.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,65 +10,137 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.CareerState
-import com.titlechase.boxinglegacy.ui.theme.AttributeBar
+import com.titlechase.boxinglegacy.model.WorldState
+import com.titlechase.boxinglegacy.model.careerGoals
+import com.titlechase.boxinglegacy.ui.theme.AttributeBarCompact
 import com.titlechase.boxinglegacy.ui.theme.Gold
-import com.titlechase.boxinglegacy.ui.theme.MenuButton
 import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
-import com.titlechase.boxinglegacy.ui.theme.SectionTitle
+import com.titlechase.boxinglegacy.ui.theme.NavySurfaceLight
+import com.titlechase.boxinglegacy.ui.theme.OswaldFamily
+import com.titlechase.boxinglegacy.ui.theme.SectionCard
+import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.StatTile
+import com.titlechase.boxinglegacy.ui.theme.TextPrimary
+import com.titlechase.boxinglegacy.ui.theme.TextSecondary
+import com.titlechase.boxinglegacy.ui.theme.compactMoney
+import com.titlechase.boxinglegacy.ui.theme.titleTextStyle
+import kotlinx.coroutines.delay
 
 /**
- * Dashboard menu destinations. Each destination names the screen it opens
- * and the milestone in which that screen arrives.
+ * Dashboard menu destinations. Each destination names the screen it
+ * opens, the milestone in which that screen arrives, and the section
+ * whose colour and identity its button (and its screen) carries.
  */
-enum class MenuDestination(val title: String, val milestone: Int) {
-    PERSONAL_NEWS("Personal News", 2),
-    FINANCE("Finance", 4),
-    CAREER("Career", 2),
-    RIVALRIES("Rivalries", 4),
-    BOXING_NEWS("Boxing News", 2),
-    RANKINGS("Rankings", 2),
-    ARRANGE_FIGHT("Arrange Fight", 3),
-    ADVANCE_MONTH("Advance Month", 2),
-    TRAINING_CAMP("Training Camp", 4),
-    SAVE_LOAD("Save / Load", 5),
-    COMPETITIONS("Competitions", 5),
-    DYNASTY("Dynasty & Legacy", 5),
-    AMATEUR("Amateur Career", 5),
-    RING_WALK("Ring Walk", 5),
-    STABLE("My Stable", 5),
-    PROMOTER("Promoter", 5)
+enum class MenuDestination(
+    val title: String,
+    val milestone: Int,
+    val section: SectionId
+) {
+    PERSONAL_NEWS("Personal News", 2, SectionId.NEWS),
+    FINANCE("Finance", 4, SectionId.FINANCE),
+    CAREER("Career", 2, SectionId.DASHBOARD),
+    RIVALRIES("Rivalries", 4, SectionId.FIGHT),
+    BOXING_NEWS("Boxing News", 2, SectionId.NEWS),
+    RANKINGS("Rankings", 2, SectionId.RANKINGS),
+    ARRANGE_FIGHT("Arrange Fight", 3, SectionId.FIGHT),
+    ADVANCE_MONTH("Advance Month", 2, SectionId.DASHBOARD),
+    TRAINING_CAMP("Training Camp", 4, SectionId.TRAINING),
+    SAVE_LOAD("Save / Load", 5, SectionId.SAVES),
+    COMPETITIONS("Competitions", 5, SectionId.COMPETITIONS),
+    DYNASTY("Dynasty & Legacy", 5, SectionId.DYNASTY),
+    AMATEUR("Amateur Career", 5, SectionId.AMATEUR),
+    RING_WALK("Ring Walk", 5, SectionId.RING_WALK),
+    STABLE("My Stable", 5, SectionId.STABLE),
+    PROMOTER("Promoter", 5, SectionId.PROMOTER),
+    SOCIAL_FEED("Social Feed", 6, SectionId.FEED),
+    POSTERS("Fight Posters", 6, SectionId.POSTERS),
+    TIMELINE("My Story", 6, SectionId.TIMELINE),
+    GOALS("Career Goals", 6, SectionId.GOALS)
 }
 
+/** Menu groups: the dashboard grid is grouped, not one long list. */
+private val MENU_GROUPS = listOf(
+    "FIGHT NIGHT" to listOf(
+        MenuDestination.ARRANGE_FIGHT,
+        MenuDestination.TRAINING_CAMP,
+        MenuDestination.RING_WALK
+    ),
+    "YOUR CAREER" to listOf(
+        MenuDestination.CAREER,
+        MenuDestination.AMATEUR,
+        MenuDestination.STABLE,
+        MenuDestination.PROMOTER,
+        MenuDestination.DYNASTY,
+        MenuDestination.COMPETITIONS,
+        MenuDestination.POSTERS,
+        MenuDestination.TIMELINE,
+        MenuDestination.GOALS
+    ),
+    "THE WORLD" to listOf(
+        MenuDestination.BOXING_NEWS,
+        MenuDestination.PERSONAL_NEWS,
+        MenuDestination.RANKINGS,
+        MenuDestination.RIVALRIES,
+        MenuDestination.SOCIAL_FEED
+    ),
+    "GAME" to listOf(
+        MenuDestination.FINANCE,
+        MenuDestination.ADVANCE_MONTH,
+        MenuDestination.SAVE_LOAD
+    )
+)
+
 /**
- * Main dashboard: boxer header card, the 12 attribute bars, stat tiles,
- * and the menu grid. Vertically scrollable on a dark navy background.
+ * Main dashboard (own layout and wording): gold title with the date,
+ * a fighter card, the two-column attributes panel, four stat tiles
+ * in a row, and big colourful menu buttons — grouped, each in its
+ * section's colour. A Next-step banner tells the player the single
+ * most useful thing to do now. The music toggle and Settings gear
+ * sit in the header.
  */
 @Composable
 fun DashboardScreen(
     career: CareerState,
+    world: WorldState,
     onMenu: (MenuDestination) -> Unit,
-    onNewCareer: () -> Unit
+    onNewCareer: () -> Unit,
+    musicEnabled: Boolean,
+    onToggleMusic: () -> Unit,
+    onOpenSettings: () -> Unit,
+    saveNotice: String?,
+    onClearSaveNotice: () -> Unit
 ) {
     val fighter = career.fighter
-    val menuDestinations = MenuDestination.entries
+    val trainer = career.trainer
+
+    if (saveNotice != null) {
+        LaunchedEffect(saveNotice) {
+            delay(4000)
+            onClearSaveNotice()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -78,154 +151,339 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.Top,
         horizontalAlignment = Alignment.Start
     ) {
-        Text(
-            text = "TITLE CHASE",
-            color = Gold,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold
-        )
+        // Title row: gold title + date, music toggle, Settings gear.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "TITLE CHASE",
+                    style = titleTextStyle(26.sp)
+                )
+                Text(
+                    text = "BOXING LEGACY",
+                    color = Gold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = OswaldFamily,
+                    letterSpacing = 3.sp
+                )
+                Text(
+                    text = "${monthName(career.month)} ${career.year}",
+                    color = TextSecondary,
+                    fontSize = 14.sp
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onToggleMusic,
+                    modifier = Modifier.size(48.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NavySurface,
+                        contentColor = Gold
+                    ),
+                    shape = CircleShape,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                ) {
+                    Text(
+                        text = if (musicEnabled) "🔊" else "🔇",
+                        fontSize = 18.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(48.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NavySurface,
+                        contentColor = Gold
+                    ),
+                    shape = CircleShape,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                ) {
+                    Text(text = "⚙️", fontSize = 18.sp)
+                }
+            }
+        }
+
+        if (saveNotice != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = saveNotice,
+                color = Color(0xFF66BB6A),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Boxer header card.
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = NavySurface)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        // Next step: the one most useful thing to do now.
+        SectionCard(section = SectionId.DASHBOARD) {
+            Text(
+                text = "➡️ NEXT STEP",
+                color = Gold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = nextStepText(career),
+                color = TextPrimary,
+                fontSize = 14.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Fighter card.
+        SectionCard(section = SectionId.DASHBOARD) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                val headline = if (fighter.nickname.isNotBlank()) {
+                    "\"${fighter.nickname}\" ${fighter.name}"
+                } else {
+                    fighter.name
+                }
                 Text(
-                    text = fighter.name,
-                    color = Color.White,
-                    fontSize = 24.sp,
+                    text = headline,
+                    color = Gold,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = fighter.record.display(),
+                    color = Color(0xFF66BB6A),
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
-                if (fighter.nickname.isNotBlank()) {
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "${fighter.age} years | ${fighter.style.displayName} | " +
+                    "${fighter.stance.displayName} | ${fighter.division.displayName}",
+                color = TextPrimary,
+                fontSize = 13.sp
+            )
+            if (career.competitions.beltsHeld.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "🏆 " + career.competitions.beltsHeld.joinToString(", ") {
+                        it.displayName
+                    },
+                    color = Gold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "⭐ ${fighter.talentLabel}",
+                color = Gold,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (trainer != null) {
+                Text(
+                    text = "🥊 ${trainer.name} · Camp bonus " +
+                        "+${trainer.tier.campBonus} ${trainer.specialty.displayName}",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+            } else {
+                Text(
+                    text = "🥊 ${career.trainerName}",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+            }
+            Text(
+                text = "🤝 ${career.managerName}",
+                color = TextPrimary,
+                fontSize = 14.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Attributes panel: two columns of compact bars.
+        SectionCard(section = SectionId.DASHBOARD) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "ATTRIBUTES",
+                    color = Gold,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (trainer != null) {
                     Text(
-                        text = "\"${fighter.nickname}\"",
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontStyle = FontStyle.Italic
+                        text = "🥊 +${trainer.tier.campBonus} " +
+                            "${trainer.specialty.displayName} in camp",
+                        color = TextSecondary,
+                        fontSize = 12.sp
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "${fighter.age} • ${fighter.style.displayName} • " +
-                        "${fighter.stance.displayName} • ${fighter.division.displayName}",
-                    color = Color.White,
-                    fontSize = 14.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Record: ${fighter.record.wins}-${fighter.record.losses}-" +
-                        "${fighter.record.draws} (${fighter.record.kos} KOs)",
-                    color = Color.White,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = fighter.talentLabel,
-                    color = Gold,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Rank #${career.rank}",
-                    color = Color.White,
-                    fontSize = 14.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Trainer: ${career.trainerName} (+3 in fights)",
-                    color = Color.White,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = "Manager: ${career.managerName}",
-                    color = Color.White,
-                    fontSize = 14.sp
-                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            for (row in fighter.attributes.toList().chunked(2)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    for ((attribute, value) in row) {
+                        AttributeBarCompact(
+                            label = attribute.displayName,
+                            value = value,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (row.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        SectionTitle(text = "Attributes", modifier = Modifier.fillMaxWidth())
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        for ((attribute, value) in fighter.attributes.toList()) {
-            AttributeBar(
-                label = attribute.displayName,
-                value = value,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Stat tiles in a 2-column grid.
+        // Four stat tiles in one row.
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             StatTile(
-                label = "Net Worth",
-                value = "$${"%,d".format(career.netWorth)}",
-                modifier = Modifier.weight(1f)
+                label = "NET WORTH",
+                value = compactMoney(career.netWorth),
+                modifier = Modifier.weight(1f),
+                glyph = "💰"
             )
             StatTile(
-                label = "Condition",
+                label = "CONDITION",
                 value = "${career.condition}%",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                glyph = "⚡"
             )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
             StatTile(
-                label = "Rank",
+                label = "RANK",
                 value = "#${career.rank}",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                glyph = "⭐"
             )
             StatTile(
-                label = "Followers",
-                value = career.followers.toString(),
-                modifier = Modifier.weight(1f)
+                label = "FOLLOWERS",
+                value = compactMoney(career.followers.toLong()),
+                modifier = Modifier.weight(1f),
+                glyph = "👥"
             )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        SectionTitle(text = "Menu", modifier = Modifier.fillMaxWidth())
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Menu buttons in a 2-column grid.
-        for (row in menuDestinations.chunked(2)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                for (destination in row) {
-                    MenuButton(
-                        label = destination.title,
-                        onClick = { onMenu(destination) },
-                        modifier = Modifier.weight(1f),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+        // Milestone 6 (v2): career goals strip — the top 3 incomplete
+        // goals, with their progress, and a way into the full list.
+        val openGoals = careerGoals(career, world)
+            .filter { !it.isComplete }
+            .take(3)
+        if (openGoals.isNotEmpty()) {
+            SectionCard(section = SectionId.GOALS) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🎯 CAREER GOALS",
+                        color = SectionId.GOALS.accent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
                     )
+                    TextButton(
+                        onClick = { onMenu(MenuDestination.GOALS) }
+                    ) {
+                        Text(
+                            text = "View all →",
+                            color = Gold,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
-                // Keep the grid aligned if a row ever has an odd item.
-                if (row.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.height(4.dp))
+                for (goal in openGoals) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = goal.title,
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = goal.progressText,
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { goal.progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = SectionId.GOALS.accent,
+                        trackColor = NavySurfaceLight
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        // Grouped menu: big colourful buttons, each in its section's colour.
+        for ((groupLabel, destinations) in MENU_GROUPS) {
+            Text(
+                text = groupLabel,
+                color = TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            for (row in destinations.chunked(2)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (destination in row) {
+                        DashboardMenuButton(
+                            destination = destination,
+                            onClick = { onMenu(destination) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (row.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
             Spacer(modifier = Modifier.height(8.dp))
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
 
         TextButton(
             onClick = onNewCareer,
@@ -238,4 +496,83 @@ fun DashboardScreen(
             )
         }
     }
+}
+
+/** A big menu button in the destination section's own colour. */
+@Composable
+private fun DashboardMenuButton(
+    destination: MenuDestination,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val section = destination.section
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(64.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = section.accent,
+            contentColor = section.onAccent
+        ),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .background(
+                        section.onAccent.copy(alpha = 0.22f),
+                        RoundedCornerShape(6.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = section.glyph,
+                    color = section.onAccent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = destination.title.uppercase(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+/** The single most useful next step for this career, from real state. */
+private fun nextStepText(career: CareerState): String {
+    val injury = career.injury
+    if (injury != null) {
+        return "Recovering from " +
+            "${injury.type.displayName.lowercase()} — " +
+            "${injury.monthsLeft} month" +
+            (if (injury.monthsLeft == 1) "" else "s") +
+            " left. Rest up, champ."
+    }
+    if (!career.campDoneThisMonth) {
+        return "Run a training camp to sharpen up before your next fight."
+    }
+    if (career.competitions.beltsHeld.isEmpty() && career.rank <= 10) {
+        return "You are ranked #${career.rank} — challenge a champion " +
+            "for a belt."
+    }
+    return "Arrange your next fight and climb the rankings."
+}
+
+private fun monthName(month: Int): String = when (month) {
+    1 -> "January"
+    2 -> "February"
+    3 -> "March"
+    4 -> "April"
+    5 -> "May"
+    6 -> "June"
+    7 -> "July"
+    8 -> "August"
+    9 -> "September"
+    10 -> "October"
+    11 -> "November"
+    else -> "December"
 }

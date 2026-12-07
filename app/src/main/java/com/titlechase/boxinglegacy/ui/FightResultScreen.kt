@@ -38,6 +38,8 @@ import com.titlechase.boxinglegacy.ui.theme.GoldButton
 import com.titlechase.boxinglegacy.ui.theme.MenuButton
 import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
+import com.titlechase.boxinglegacy.ui.theme.SectionHeader
+import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.SectionTitle
 import com.titlechase.boxinglegacy.ui.theme.StatTile
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
@@ -80,6 +82,56 @@ private fun narrativeQuote(outcome: FightOutcome, opponentName: String): String 
             "but the crowd knows you will be back."
     }
 
+/**
+ * v2: the fight's story, one line per real event — only when it
+ * happened, and only from the outcome's own numbers. Never invents
+ * a count that did not happen. The rise count quoted is the last
+ * beaten count of the fight (lastRiseAt); when both men were dropped,
+ * both lines quote that same last rise.
+ */
+private fun fightStoryLines(outcome: FightOutcome, opponentName: String): List<String> {
+    val story = mutableListOf<String>()
+    if (outcome.countOut) {
+        story += "Counted out at 10 in round ${outcome.endRound}."
+    } else if (outcome.oppKnockdowns > 0) {
+        val times = when (outcome.oppKnockdowns) {
+            1 -> "once"
+            2 -> "twice"
+            else -> "${outcome.oppKnockdowns} times"
+        }
+        val beaten = if (outcome.lastRiseAt > 0) {
+            " — beaten at the count of ${outcome.lastRiseAt}."
+        } else {
+            "."
+        }
+        story += "Dropped $opponentName $times$beaten"
+    }
+    if (outcome.playerCountOut) {
+        story += "You were counted out at 10 in round ${outcome.endRound}."
+    } else if (outcome.playerKnockdowns > 0) {
+        val times = when (outcome.playerKnockdowns) {
+            1 -> "once"
+            2 -> "twice"
+            else -> "${outcome.playerKnockdowns} times"
+        }
+        val beaten = if (outcome.lastRiseAt > 0) {
+            " and beat the count at ${outcome.lastRiseAt}."
+        } else {
+            "."
+        }
+        story += "You were dropped $times$beaten"
+    }
+    if (outcome.oppCut) story += "Cut $opponentName over the eye."
+    if (outcome.playerCut) story += "Cut over the left eye."
+    if (outcome.oppSwelling) story += "His eye swelled shut."
+    if (outcome.playerSwelling) story += "Your eye swelled shut."
+    if (outcome.lingeringInjury != null) {
+        story += "You picked up a ${outcome.lingeringInjury} that will " +
+            "need a month to heal."
+    }
+    return story
+}
+
 private fun fanReactions(outcome: FightOutcome, playerName: String): List<String> {
     return if (outcome.playerWon) {
         listOf(
@@ -114,19 +166,17 @@ fun FightResultScreen(
 ) {
     val opponent = session.opponent
     val playerName = career.fighter.name
+    // No Back here: the fight is over and CONTINUE is the only way
+    // forward (to the interview, or the dashboard). The screen still
+    // wears the Fight section's red-tinted background.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavyBackground)
+            .background(SectionId.FIGHT.background)
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        Text(
-            text = resultTitle(outcome),
-            color = Gold,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold
-        )
+        SectionHeader(section = SectionId.FIGHT, title = resultTitle(outcome))
         Text(
             text = "Month ${career.month}, ${career.year}",
             color = TextSecondary,
@@ -165,6 +215,21 @@ fun FightResultScreen(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
+        }
+        // v2: the fight story — knockdowns, counts, cuts, swelling.
+        val story = fightStoryLines(outcome, opponent.name)
+        if (story.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(16.dp))
+            SectionTitle(text = "The Fight Story", modifier = Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(8.dp))
+            for (line in story) {
+                Text(
+                    text = "• $line",
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -295,7 +360,7 @@ fun FightResultScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             StatTile(
-                label = "Total Career Earnings",
+                label = "Net Worth",
                 value = "$${career.netWorth}",
                 modifier = Modifier.weight(1f)
             )
@@ -397,20 +462,16 @@ fun InterviewScreen(
     val opponent = session.opponent
     val outcome = session.outcome
     var showCallOuts by remember { mutableStateOf(false) }
+    // No Back here: the interview must be answered or skipped to move
+    // on. The screen still wears the Fight section's colours.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavyBackground)
+            .background(SectionId.FIGHT.background)
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        Text(
-            text = "THE WINNER SPEAKS",
-            color = Gold,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+        SectionHeader(section = SectionId.FIGHT, title = "The Winner Speaks")
         Text(
             text = "You beat ${opponent.name} by " +
                 "${outcome?.method?.displayName ?: "decision"}. The mic is yours.",

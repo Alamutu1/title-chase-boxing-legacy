@@ -77,22 +77,22 @@ enum class WeighInChoice(
 ) {
     STAY_COMPOSED(
         "Stay Composed",
-        "Cool and professional. Both men come in sharp.",
+        "Calm, cool, all business. Both men walk in ready.",
         0, 0, 0
     ),
     STARE_DOWN(
         "Intense Stare-Down",
-        "Ramp the tension. Both men come in more aggressive.",
+        "Lock eyes and let the room feel it. Both men walk in fired up.",
         10, 3, 3
     ),
     TRASH_TALK(
         "Trash Talk",
-        "He comes in rattled, you stay cool.",
+        "Get under his skin while you keep yours. He walks in rattled.",
         15, 2, -3
     ),
     SHOVE(
         "Shove Him",
-        "Big heat. Both men fired up and reckless.",
+        "Make it a scene. Tempers flare and both men walk in wild.",
         25, 5, 5
     )
 }
@@ -324,15 +324,50 @@ data class FightOutcome(
     val followersChange: Int,
     /** Milestone 5: the three judges' names and their scorecards. */
     val judgeNames: List<String> = emptyList(),
-    val judgeScores: List<String> = emptyList()
+    val judgeScores: List<String> = emptyList(),
+    /** v2: how the fight was really won and lost — knockdowns per side,
+     * cuts and swelling, and the referee's count. Copied from the
+     * session (via CompuboxStats) in buildOutcome; the result screen
+     * and Boxing News tell the fight's story from these, never invented. */
+    val playerKnockdowns: Int = 0,
+    val oppKnockdowns: Int = 0,
+    val playerCut: Boolean = false,
+    val oppCut: Boolean = false,
+    val playerSwelling: Boolean = false,
+    val oppSwelling: Boolean = false,
+    /** A lingering cut-eye injury from this fight, set by finishFight. */
+    val lingeringInjury: String? = null,
+    /** True when the opponent was counted out at ten. */
+    val countOut: Boolean = false,
+    /** True when the player was counted out at ten. */
+    val playerCountOut: Boolean = false,
+    /** True when the opponent was stopped by the referee, the doctor,
+     * or his own corner. */
+    val oppStopped: Boolean = false,
+    /** The count the last beaten count was risen at (3..9), 0 if none. */
+    val lastRiseAt: Int = 0
 )
+
+/**
+ * What physically happens in one commentary moment. The fight sim tags
+ * every line with its action, and the 2D view draws exactly that action —
+ * one event stream drives both the text and the picture, so they can
+ * never disagree.
+ */
+enum class FightAction {
+    NONE, BELL, JAB, CROSS, HOOK, UPPERCUT, BODY_SHOT, COMBINATION,
+    BLOCK, DODGE, CLINCH, COUNTER, KNOCKDOWN, KNOCKOUT, TKO, CUT, HURT,
+    FLAVOUR, COUNT
+}
 
 data class CommentaryLine(
     val time: String,
     val text: String,
     /** True = good for the player, false = bad, null = neutral flavour. */
     val goodForPlayer: Boolean?,
-    val big: Boolean
+    val big: Boolean,
+    /** The physical action this line describes; drives the 2D view. */
+    val action: FightAction = FightAction.NONE
 )
 
 data class RoundResult(
@@ -348,6 +383,26 @@ data class RoundResult(
     val oppKnockdowns: Int,
     val ended: Boolean,
     val endReason: String?
+)
+
+/**
+ * One line in the player's record book (Career > BOXREC): who he
+ * fought, the result, how it ended, and when. Recorded after every
+ * professional fight and kept in the save.
+ */
+data class FightRecord(
+    val opponentName: String,
+    /** "W", "L" or "D". */
+    val result: String,
+    /** FightMethod name: KO, TKO, UD, SD, MD or DRAW. */
+    val method: String,
+    val round: Int,
+    val month: Int,
+    val year: Int,
+    /** Scheduled rounds, for "TKO R2/10". 0 when unknown (old saves). */
+    val rounds: Int = 0,
+    /** The player's net purse for this fight. 0 when unknown. */
+    val purse: Long = 0L
 )
 
 /** Everything the UI needs to run one fight, round by round. */
@@ -377,6 +432,26 @@ data class FightSession(
     val bestPunch: String,
     /** Milestone 4: cut over the eye (corner team matters). */
     val cut: Boolean = false,
+    /** v2: the opponent's cut, and swelling on either side. A cut man
+     * takes +10% damage; a swollen eye costs -0.03 hit chance. */
+    val oppCut: Boolean = false,
+    val playerSwelling: Boolean = false,
+    val oppSwelling: Boolean = false,
+    /** v2: the referee's count. lastRiseAt is the count the last
+     * beaten count was risen at (3..9); countOut means the opponent
+     * was counted out at ten, playerCountOut means the player was. */
+    val lastRiseAt: Int = 0,
+    val countOut: Boolean = false,
+    val playerCountOut: Boolean = false,
+    /** v2: the opponent was stopped by the referee, the doctor, or
+     * his own corner (a TKO win with his health still above 0, which
+     * playRound's health/KD checks alone would mis-decide as a loss). */
+    val oppStopped: Boolean = false,
+    /** v2: hurt escalation — each threshold fires once per fight. */
+    val playerHurt50Shown: Boolean = false,
+    val playerHurt30Shown: Boolean = false,
+    val oppHurt50Shown: Boolean = false,
+    val oppHurt30Shown: Boolean = false,
     /** Milestone 4: press-conference hype (0-100) and whether it ran. */
     val hype: Int = 0,
     val pressDone: Boolean = false,

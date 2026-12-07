@@ -2,6 +2,7 @@ package com.titlechase.boxinglegacy.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,8 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,32 +25,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.titlechase.boxinglegacy.model.FightAction
 import com.titlechase.boxinglegacy.model.FightSession
 import com.titlechase.boxinglegacy.model.Style
 import com.titlechase.boxinglegacy.sim.staminaLabel
+import com.titlechase.boxinglegacy.state.CommentarySpeed
+import com.titlechase.boxinglegacy.state.GameSettings
+import com.titlechase.boxinglegacy.state.SoundEffects
 import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.GoldButton
-import com.titlechase.boxinglegacy.ui.theme.NavyBackground
+import com.titlechase.boxinglegacy.ui.theme.NavySurface
+import com.titlechase.boxinglegacy.ui.theme.OswaldFamily
+import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
 import com.titlechase.boxinglegacy.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
-private enum class FightSpeed(val label: String, val delayMs: Long) {
-    FF("FF", 120L),
-    FAST("Fast", 280L),
-    NORMAL("Normal", 550L),
-    SLOW("Slow", 1000L),
-    SLOWEST("Slowest", 1800L)
-}
-
 /**
  * Live fight screen: the round's commentary plays line by line at the
- * chosen speed, with stamina bars at the bottom. When the round is over,
- * Continue hands control back to the flow (corner, next round, or result).
+ * chosen speed, and the log AUTO-SCROLLS to the newest line by itself —
+ * one event stream drives both the text and the 2D view above it, so
+ * the picture always shows what the line says. Pause holds the fight
+ * still; speed is remembered (Settings > Commentary Speed). When the
+ * round is over, Continue hands control back to the flow (corner,
+ * next round, or result).
  */
 @Composable
 fun LiveFightScreen(
@@ -54,30 +63,75 @@ fun LiveFightScreen(
     playerStyle: Style,
     onRoundFinished: () -> Unit
 ) {
+    val context = LocalContext.current
     val lines = session.currentRoundLines
     var shownCount by remember(session.currentRound) { mutableStateOf(0) }
-    var speed by remember { mutableStateOf(FightSpeed.NORMAL) }
+    var speed by remember {
+        mutableStateOf(GameSettings.commentarySpeed(context))
+    }
+    var paused by remember { mutableStateOf(false) }
     val finished = shownCount >= lines.size
+    val listState = rememberLazyListState()
 
-    LaunchedEffect(shownCount, speed) {
-        if (!finished) {
+    LaunchedEffect(shownCount, speed, paused) {
+        if (!finished && !paused) {
             delay(speed.delayMs)
             shownCount++
+        }
+    }
+    // Auto-scroll: every new line pulls the log to the latest line.
+    LaunchedEffect(shownCount) {
+        if (shownCount > 0) {
+            listState.animateScrollToItem(shownCount - 1)
+        }
+    }
+    // v2: the bell rings when a BELL line is revealed — opening bell,
+    // every round start, every round end, the final bell. The sound
+    // follows the same event stream as the text, so it can never
+    // ring out of step; and it rings with music off (SoundEffects
+    // reads the sound volume, not the music toggle).
+    LaunchedEffect(shownCount) {
+        if (shownCount > 0 && shownCount <= lines.size) {
+            if (lines[shownCount - 1].action == FightAction.BELL) {
+                SoundEffects.playBell(context)
+            }
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavyBackground)
+            .background(SectionId.FIGHT.background)
             .padding(16.dp)
     ) {
-        Text(
-            text = "ROUND ${session.currentRound} OF ${session.totalRounds}",
-            color = Gold,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
+        // Header: round on the left, the round clock big on the right.
+        // The clock is the time of the newest line shown, so it ticks
+        // down as the round plays — it never runs on its own timer.
+        val clock = if (lines.isNotEmpty() && shownCount > 0) {
+            lines[(shownCount - 1).coerceIn(0, lines.size - 1)].time
+        } else {
+            "3:00"
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "🔔 ROUND ${session.currentRound} OF ${session.totalRounds}",
+                color = SectionId.FIGHT.accent,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = OswaldFamily
+            )
+            Text(
+                text = clock,
+                color = Gold,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = OswaldFamily
+            )
+        }
         // Styles on show: what each man is in the ring.
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -97,22 +151,9 @@ fun LiveFightScreen(
                 fontWeight = FontWeight.Bold
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        if (session.currentStrategy != null) {
             Text(
-                text = session.currentStrategy?.displayName ?: "",
-                color = TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = if (lines.isNotEmpty() && shownCount > 0) {
-                    lines[(shownCount - 1).coerceIn(0, lines.size - 1)].time
-                } else {
-                    "3:00"
-                },
+                text = "Plan: ${session.currentStrategy.displayName}",
                 color = TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
@@ -120,20 +161,24 @@ fun LiveFightScreen(
         }
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Speed controls.
+        // Speed controls (remembered) and pause/resume. Compact
+        // labels fit all six speeds on one row mid-fight.
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            for (option in FightSpeed.entries) {
-                androidx.compose.material3.Button(
-                    onClick = { speed = option },
+            for (option in CommentarySpeed.entries) {
+                Button(
+                    onClick = {
+                        speed = option
+                        GameSettings.setCommentarySpeed(context, option)
+                    },
                     modifier = Modifier.weight(1f),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    colors = ButtonDefaults.buttonColors(
                         containerColor = if (speed == option) {
                             Gold
                         } else {
-                            com.titlechase.boxinglegacy.ui.theme.NavySurface
+                            NavySurface
                         },
                         contentColor = if (speed == option) {
                             Color.Black
@@ -142,35 +187,94 @@ fun LiveFightScreen(
                         }
                     )
                 ) {
-                    Text(text = option.label, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = speedPillLabel(option),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = { paused = !paused },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = NavySurface,
+                contentColor = Gold
+            )
+        ) {
+            Text(
+                text = if (paused) "▶ Resume" else "⏸ Pause",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // The 2D fight view: driven by the same lines as the log below.
+        // v2: during a count, a big number overlays the canvas. The
+        // digit is parsed from the very line the log is showing at
+        // this moment (lines[shownCount - 1]), so the number and the
+        // log can never disagree. It disappears on the next non-COUNT
+        // line, and grows as the count climbs: gold when the opponent
+        // is down, red when the player is down.
+        val lastLine = lines.take(shownCount).lastOrNull()
+        Box(modifier = Modifier.fillMaxWidth()) {
+            FightView2D(
+                playerHealth = session.playerStamina,
+                oppHealth = session.oppStamina,
+                lastLine = lastLine,
+                playerName = playerName,
+                oppName = session.opponent.name
+            )
+            if (lastLine?.action == FightAction.COUNT) {
+                val countNumber = lastLine.text
+                    .filter { it.isDigit() }.toIntOrNull() ?: 0
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "THE COUNT",
+                        color = TextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = OswaldFamily
+                    )
+                    Text(
+                        text = "$countNumber",
+                        color = if (lastLine.goodForPlayer == true) {
+                            Gold
+                        } else {
+                            Color(0xFFFF5252)
+                        },
+                        fontSize = (64 + countNumber * 6).sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = OswaldFamily
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Milestone 5: the simple 2D fight view — the picture of the fight.
-        FightView2D(
-            playerHealth = session.playerStamina,
-            oppHealth = session.oppStamina,
-            lastLine = lines.take(shownCount).lastOrNull(),
-            playerName = playerName,
-            oppName = session.opponent.name
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f)
         ) {
-            for (index in 0 until shownCount) {
+            items(shownCount) { index ->
                 val line = lines[index]
-                val color = when (line.goodForPlayer) {
-                    true -> Color(0xFF66BB6A)
-                    false -> Color(0xFFFF8A65)
-                    null -> TextSecondary
+                // Colour-coded: big good moments shine gold, big bad
+                // moments burn red, good green, bad orange, the rest grey.
+                val color = when {
+                    line.big && line.goodForPlayer == true -> Gold
+                    line.big && line.goodForPlayer == false ->
+                        Color(0xFFFF5252)
+                    line.goodForPlayer == true -> Color(0xFF66BB6A)
+                    line.goodForPlayer == false -> Color(0xFFFF8A65)
+                    else -> TextSecondary
                 }
                 Text(
                     text = "[${line.time}] ${line.text}",
@@ -183,22 +287,104 @@ fun LiveFightScreen(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
-        HealthBar(
-            label = "Your Stamina — ${staminaLabel(session.playerStamina)}",
-            value = session.playerStamina
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        HealthBar(
-            label = "${session.opponent.name} Stamina — " +
-                staminaLabel(session.oppStamina),
-            value = session.oppStamina
-        )
+        // Stamina tiles: percent big, a thin bar, and the stamina word.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StaminaTile(
+                label = "YOUR STAMINA",
+                value = session.playerStamina,
+                health = session.playerHealth,
+                barColor = Color(0xFF2ECC71),
+                modifier = Modifier.weight(1f)
+            )
+            StaminaTile(
+                label = "OPP STAMINA",
+                value = session.oppStamina,
+                health = session.oppHealth,
+                barColor = Color(0xFFFF8A3D),
+                modifier = Modifier.weight(1f)
+            )
+        }
         Spacer(modifier = Modifier.height(12.dp))
         if (finished) {
             GoldButton(
                 text = "Continue",
                 onClick = onRoundFinished,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+        }
+    }
+}
+
+/** Compact speed label for the fight screen's one-row controls. */
+private fun speedPillLabel(speed: CommentarySpeed): String = when (speed) {
+    CommentarySpeed.FASTEST -> "⚡ FF"
+    CommentarySpeed.FASTER -> "⚡ FR"
+    CommentarySpeed.FAST -> "Fast"
+    CommentarySpeed.NORMAL -> "Normal"
+    CommentarySpeed.SLOW -> "Slow"
+    CommentarySpeed.SLOWEST -> "Slowest"
+}
+
+/** One stamina tile: label, big percent, thin bar, stamina word. */
+@Composable
+private fun StaminaTile(
+    label: String,
+    value: Int,
+    health: Int,
+    barColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .background(NavySurface, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            color = barColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "$value%",
+            color = TextPrimary,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = OswaldFamily
+        )
+        LinearProgressIndicator(
+            progress = { (value.coerceIn(0, 100)) / 100f },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = barColor,
+            trackColor = Color(0xFF2A2A4A)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "👊 ${staminaLabel(value)}",
+            color = barColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+        // v2 stamina status words: a man at 30 health or less is
+        // STUNNED; a man under 40 stamina is TIRING.
+        val status = when {
+            health <= 30 -> "💫 STUNNED" to Color(0xFFFF5252)
+            value < 40 -> "😮 TIRING" to Color(0xFFFFA726)
+            else -> null
+        }
+        if (status != null) {
+            Text(
+                text = status.first,
+                color = status.second,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
             )
         }
     }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2: the save-file export writes title-chase-save.json to the
+     cache dir, and the FileProvider shares it from there. -->
+<paths>
+    <cache-path name="save_exports" path="." />
+</paths>

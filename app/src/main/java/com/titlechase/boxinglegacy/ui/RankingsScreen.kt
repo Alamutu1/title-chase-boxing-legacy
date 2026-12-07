@@ -1,23 +1,23 @@
 package com.titlechase.boxinglegacy.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,32 +25,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.data.flagEmoji
+import com.titlechase.boxinglegacy.model.BeltOrg
 import com.titlechase.boxinglegacy.model.RosterFighter
 import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.ui.theme.Gold
-import com.titlechase.boxinglegacy.ui.theme.GoldButton
-import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
-import com.titlechase.boxinglegacy.ui.theme.NavySurfaceLight
+import com.titlechase.boxinglegacy.ui.theme.OswaldFamily
+import com.titlechase.boxinglegacy.ui.theme.ScreenScaffold
+import com.titlechase.boxinglegacy.ui.theme.SectionHeader
+import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.SectionTitle
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
 import com.titlechase.boxinglegacy.ui.theme.TextSecondary
 
 private val ORG_FILTERS = listOf(
     "All", "RING", "WBC", "WBA", "IBF", "WBO", "NABF",
-    "European", "Cwealth", "British", "ABU", "OPBF", "PABA"
+    "European", "Commonwealth", "British", "ABU", "OPBF", "PABA"
 )
 
 private val LINEAGE_ORGS = listOf(
     "WBC", "WBA", "IBF", "WBO", "NABF",
-    "European", "Cwealth", "British", "ABU", "OPBF", "PABA"
+    "European", "Commonwealth", "British", "ABU", "OPBF", "PABA"
 )
 
 private enum class RankingsTab(val label: String) {
@@ -61,21 +61,31 @@ private enum class RankingsTab(val label: String) {
     LINEAGE("Lineage")
 }
 
-/** Rank ranges that exist for a roster of [total] fighters. */
+/** Rank ranges for a 500-fighter roster. */
 private fun rankRanges(total: Int): List<Pair<String, IntRange>> {
     val ranges = mutableListOf<Pair<String, IntRange>>()
     if (total >= 1) ranges += "1-100" to 1..100
     if (total > 100) ranges += "101-200" to 101..200
     if (total > 200) ranges += "201-300" to 201..300
-    if (total > 300) ranges += "301+" to 301..Int.MAX_VALUE
+    if (total > 300) ranges += "301-400" to 301..400
+    if (total > 400) ranges += "401-500" to 401..500
     return ranges
+}
+
+private fun rangeLabelFor(rank: Int): String = when {
+    rank <= 100 -> "1-100"
+    rank <= 200 -> "101-200"
+    rank <= 300 -> "201-300"
+    rank <= 400 -> "301-400"
+    else -> "401-500"
 }
 
 @Composable
 private fun ChipRow(
     options: List<String>,
     selected: String,
-    onSelect: (String) -> Unit
+    onSelect: (String) -> Unit,
+    enabled: (String) -> Boolean = { true }
 ) {
     Row(
         modifier = Modifier
@@ -87,46 +97,174 @@ private fun ChipRow(
             FilterChip(
                 selected = option == selected,
                 onClick = { onSelect(option) },
+                enabled = enabled(option),
                 label = { Text(text = option) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = Gold,
-                    selectedLabelColor = androidx.compose.ui.graphics.Color.Black,
+                    selectedLabelColor = Color.Black,
                     containerColor = NavySurface,
-                    labelColor = TextPrimary
+                    labelColor = TextPrimary,
+                    disabledContainerColor = NavySurface,
+                    disabledLabelColor = TextSecondary
                 )
             )
         }
     }
 }
 
+/** One fighter row: rank, flag, name, age/style, record, belt chips. */
 @Composable
-private fun FighterRow(rank: Int, fighter: RosterFighter) {
+private fun FighterRow(rank: Int, fighter: RosterFighter, year: Int) {
+    val age = year - fighter.birthYear
+    val record = if (fighter.draws > 0) {
+        "${fighter.wins}-${fighter.losses}-${fighter.draws} (${fighter.kos})"
+    } else {
+        "${fighter.wins}-${fighter.losses} (${fighter.kos})"
+    }
+    val holdsMajor = fighter.orgs.any { org ->
+        BeltOrg.entries.firstOrNull { it.displayName == org }?.major == true
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = NavySurface)
     ) {
-        Text(
-            text = buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = TextPrimary)) {
-                    append("#$rank  ${fighter.name}")
-                    if (fighter.nickname.isNotBlank()) {
-                        append(" \"${fighter.nickname}\"")
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "#$rank",
+                    color = Gold,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = OswaldFamily
+                )
+                Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                Text(
+                    text = flagEmoji(fighter.countryCode),
+                    fontSize = 16.sp
+                )
+                Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = buildString {
+                            if (fighter.nickname.isNotBlank()) {
+                                append("\"${fighter.nickname}\" ")
+                            }
+                            append(fighter.name)
+                            if (holdsMajor) append(" 👑")
+                        },
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${age}y | ${fighter.style.displayName} | " +
+                            "Rating ${fighter.rating}",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+                Text(
+                    text = record,
+                    color = Color(0xFF66BB6A),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = OswaldFamily
+                )
+            }
+            if (fighter.orgs.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (org in fighter.orgs) {
+                        Box(
+                            modifier = Modifier
+                                .background(Gold, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = org,
+                                color = Color.Black,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
-                append("  •  ${flagEmoji(fighter.countryCode)} ${fighter.country}")
-                append("  •  ${fighter.wins}-${fighter.losses}-${fighter.draws} (${fighter.kos} KOs)")
-                append("  •  Rating ${fighter.rating}")
-            },
-            color = TextSecondary,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(12.dp)
-        )
+            }
+        }
     }
 }
 
+/** One record category: a gold header and the top 5 rows. */
+@Composable
+private fun RecordsSection(
+    title: String,
+    rows: List<Pair<RosterFighter, String>>
+) {
+    if (rows.isEmpty()) return
+    SectionTitle(text = title)
+    Spacer(modifier = Modifier.height(8.dp))
+    for ((place, pair) in rows.withIndex()) {
+        val (fighter, value) = pair
+        val medal = when (place) {
+            0 -> "🥇"
+            1 -> "🥈"
+            2 -> "🥉"
+            else -> "${place + 1}."
+        }
+        val record = if (fighter.draws > 0) {
+            "${fighter.wins}-${fighter.losses}-${fighter.draws} (${fighter.kos})"
+        } else {
+            "${fighter.wins}-${fighter.losses} (${fighter.kos})"
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = medal,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(end = 8.dp)
+            )
+            Text(
+                text = flagEmoji(fighter.countryCode),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(end = 8.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = fighter.name,
+                    color = if (place < 3) Gold else TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = record + if (fighter.retired) " (ret)" else "",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            }
+            Text(
+                text = value,
+                color = TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(16.dp))
+}
+
 /**
- * World rankings: the full living division with org filters and rank
- * ranges, plus Retired, Hall of Fame, Records and Lineage tabs.
+ * World rankings (own layout and wording): tabs (Rankings / Retired
+ * / HOF / Records / Lineage), belt filters, rank ranges, and rich
+ * fighter rows. Orgs with no holder are shown dimmed, never as a
+ * dead filter. The Back button is fixed at the bottom, outside the
+ * scroll area.
  */
 @Composable
 fun RankingsScreen(
@@ -137,31 +275,20 @@ fun RankingsScreen(
 ) {
     var selectedTab by remember { mutableStateOf(RankingsTab.RANKINGS) }
     var selectedOrg by remember { mutableStateOf("All") }
-    var selectedRange by remember { mutableStateOf("1-100") }
+    var selectedRange by remember { mutableStateOf(rangeLabelFor(playerRank)) }
 
     val ranked = world.fighters.withIndex().toList()
     val ranges = rankRanges(world.fighters.size)
     val range = ranges.firstOrNull { it.first == selectedRange } ?: ranges.firstOrNull()
+    // Orgs that actually have a holder: the rest are shown dimmed.
+    val orgsWithHolders = ranked
+        .flatMap { (_, fighter) -> fighter.orgs }
+        .toSet()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NavyBackground)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
-        TextButton(onClick = onBack) {
-            Text(text = "Back", color = Gold, fontSize = 14.sp)
-        }
+    ScreenScaffold(section = SectionId.RANKINGS, onBack = onBack) {
+        SectionHeader(section = SectionId.RANKINGS, title = "Heavyweight Rankings")
 
-        Text(
-            text = "RANKINGS",
-            color = Gold,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         ChipRow(
             options = RankingsTab.entries.map { it.label },
@@ -181,6 +308,10 @@ fun RankingsScreen(
                     onSelect = {
                         selectedOrg = it
                         selectedRange = "1-100"
+                    },
+                    enabled = { option ->
+                        option == "All" || option == "RING" ||
+                            orgsWithHolders.contains(option)
                     }
                 )
 
@@ -197,8 +328,10 @@ fun RankingsScreen(
                 // Pinned player card.
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = NavySurfaceLight),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Gold)
+                    colors = CardDefaults.cardColors(
+                        containerColor = com.titlechase.boxinglegacy.ui.theme.NavySurfaceLight
+                    ),
+                    border = BorderStroke(1.dp, Gold)
                 ) {
                     Text(
                         text = "YOU — $playerName — Rank #$playerRank",
@@ -222,7 +355,7 @@ fun RankingsScreen(
                     orgOk && rangeOk
                 }
                 for ((index, fighter) in filtered) {
-                    FighterRow(rank = index + 1, fighter = fighter)
+                    FighterRow(rank = index + 1, fighter = fighter, year = world.year)
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 if (filtered.isEmpty()) {
@@ -237,7 +370,7 @@ fun RankingsScreen(
             RankingsTab.RETIRED -> {
                 val retired = ranked.filter { (_, fighter) -> fighter.retired }
                 for ((index, fighter) in retired) {
-                    FighterRow(rank = index + 1, fighter = fighter)
+                    FighterRow(rank = index + 1, fighter = fighter, year = world.year)
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 if (retired.isEmpty()) {
@@ -254,7 +387,7 @@ fun RankingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 val hallOfFame = ranked.filter { (_, fighter) -> fighter.hallOfFame }
                 for ((index, fighter) in hallOfFame) {
-                    FighterRow(rank = index + 1, fighter = fighter)
+                    FighterRow(rank = index + 1, fighter = fighter, year = world.year)
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 if (hallOfFame.isEmpty()) {
@@ -267,23 +400,80 @@ fun RankingsScreen(
             }
 
             RankingsTab.RECORDS -> {
-                SectionTitle(text = "Most Wins")
-                Spacer(modifier = Modifier.height(8.dp))
-                val mostWins = ranked.sortedByDescending { (_, fighter) -> fighter.wins }.take(10)
-                for ((index, fighter) in mostWins) {
-                    FighterRow(rank = index + 1, fighter = fighter)
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                SectionTitle(text = "Most Knockouts")
-                Spacer(modifier = Modifier.height(8.dp))
-                val mostKos = ranked.sortedByDescending { (_, fighter) -> fighter.kos }.take(10)
-                for ((index, fighter) in mostKos) {
-                    FighterRow(rank = index + 1, fighter = fighter)
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
+                // Every category is computed live from the roster.
+                // Categories the original has but our data cannot
+                // support (longest reigns, title-fight counts, fastest
+                // stoppage, career earnings) stay hidden, never faked.
+                RecordsSection(
+                    title = "🥊 Most Career Wins",
+                    rows = ranked.sortedByDescending { (_, f) -> f.wins }
+                        .take(5)
+                        .map { (_, f) -> f to "${f.wins} wins" }
+                )
+                RecordsSection(
+                    title = "💥 Most Career Knockouts",
+                    rows = ranked.sortedByDescending { (_, f) -> f.kos }
+                        .take(5)
+                        .map { (_, f) -> f to "${f.kos} KOs" }
+                )
+                RecordsSection(
+                    title = "🎯 Highest KO Percentage (min 10W)",
+                    rows = ranked.filter { (_, f) -> f.wins >= 10 }
+                        .sortedByDescending { (_, f) ->
+                            f.kos.toDouble() / f.wins
+                        }
+                        .take(5)
+                        .map { (_, f) ->
+                            val pct = (f.kos * 100 / f.wins)
+                            f to "$pct%"
+                        }
+                )
+                RecordsSection(
+                    title = "📋 Most Career Fights",
+                    rows = ranked.sortedByDescending { (_, f) ->
+                        f.wins + f.losses + f.draws
+                    }
+                        .take(5)
+                        .map { (_, f) ->
+                            f to "${f.wins + f.losses + f.draws} fights"
+                        }
+                )
+                RecordsSection(
+                    title = "📈 Best Win Percentage (min 15F)",
+                    rows = ranked.filter { (_, f) ->
+                        f.wins + f.losses + f.draws >= 15
+                    }
+                        .sortedByDescending { (_, f) ->
+                            f.wins.toDouble() /
+                                (f.wins + f.losses + f.draws)
+                        }
+                        .take(5)
+                        .map { (_, f) ->
+                            val total = f.wins + f.losses + f.draws
+                            val pct = f.wins * 100 / total
+                            f to "$pct% (${f.wins}-$total)"
+                        }
+                )
+                RecordsSection(
+                    title = "🏆 Retired with Fewest Defeats (min 30F, 25W)",
+                    rows = ranked.filter { (_, f) ->
+                        f.retired &&
+                            f.wins + f.losses + f.draws >= 30 &&
+                            f.wins >= 25
+                    }
+                        .sortedBy { (_, f) -> f.losses }
+                        .take(5)
+                        .map { (_, f) -> f to "${f.wins}-${f.losses}" }
+                )
+                RecordsSection(
+                    title = "👴 Oldest Active Boxer",
+                    rows = ranked.filter { (_, f) -> !f.retired }
+                        .sortedByDescending { (_, f) -> world.year - f.birthYear }
+                        .take(5)
+                        .map { (_, f) ->
+                            f to "Age ${world.year - f.birthYear}"
+                        }
+                )
             }
 
             RankingsTab.LINEAGE -> {
@@ -311,13 +501,5 @@ fun RankingsScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        GoldButton(
-            text = "Back",
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.CenterHorizontally)
-        )
     }
 }

@@ -1,11 +1,16 @@
 package com.titlechase.boxinglegacy
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,13 +18,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.titlechase.boxinglegacy.model.ImpromptuScenario
 import com.titlechase.boxinglegacy.model.InterviewChoice
+import com.titlechase.boxinglegacy.model.PostCareerMode
 import com.titlechase.boxinglegacy.model.callOutBlockedReason
+import com.titlechase.boxinglegacy.state.CommentarySpeed
+import com.titlechase.boxinglegacy.state.FontSizeOption
+import com.titlechase.boxinglegacy.state.GameSettings
 import com.titlechase.boxinglegacy.state.GameViewModel
+import com.titlechase.boxinglegacy.state.MusicManager
+import com.titlechase.boxinglegacy.state.SoundEffects
 import com.titlechase.boxinglegacy.ui.AmateurScreen
 import com.titlechase.boxinglegacy.ui.ArrangeFightScreen
+import com.titlechase.boxinglegacy.ui.AwardsScreen
 import com.titlechase.boxinglegacy.ui.BoxingNewsScreen
 import com.titlechase.boxinglegacy.ui.CareerScreen
 import com.titlechase.boxinglegacy.ui.CompetitionsScreen
@@ -29,6 +43,7 @@ import com.titlechase.boxinglegacy.ui.DashboardScreen
 import com.titlechase.boxinglegacy.ui.DynastyScreen
 import com.titlechase.boxinglegacy.ui.FightResultScreen
 import com.titlechase.boxinglegacy.ui.FinanceScreen
+import com.titlechase.boxinglegacy.ui.GoalsScreen
 import com.titlechase.boxinglegacy.ui.ImpromptuInterviewScreen
 import com.titlechase.boxinglegacy.ui.InterviewScreen
 import com.titlechase.boxinglegacy.ui.LiveFightScreen
@@ -36,20 +51,37 @@ import com.titlechase.boxinglegacy.ui.MenuDestination
 import com.titlechase.boxinglegacy.ui.MonthSummaryScreen
 import com.titlechase.boxinglegacy.ui.PersonalNewsScreen
 import com.titlechase.boxinglegacy.ui.PlaceholderScreen
+import com.titlechase.boxinglegacy.ui.PostersScreen
 import com.titlechase.boxinglegacy.ui.PressConferenceScreen
 import com.titlechase.boxinglegacy.ui.PromoterScreen
 import com.titlechase.boxinglegacy.ui.RankingsScreen
 import com.titlechase.boxinglegacy.ui.RingWalkScreen
 import com.titlechase.boxinglegacy.ui.RivalriesScreen
 import com.titlechase.boxinglegacy.ui.SavesScreen
+import com.titlechase.boxinglegacy.ui.SettingsScreen
+import com.titlechase.boxinglegacy.ui.SocialFeedScreen
+import com.titlechase.boxinglegacy.ui.SplashScreen
 import com.titlechase.boxinglegacy.ui.StableScreen
+import com.titlechase.boxinglegacy.ui.StartChoicesScreen
+import com.titlechase.boxinglegacy.ui.StoryIntroScreen
 import com.titlechase.boxinglegacy.ui.StrategyScreen
+import com.titlechase.boxinglegacy.ui.TimelineScreen
 import com.titlechase.boxinglegacy.ui.TrainingCampScreen
 import com.titlechase.boxinglegacy.ui.WeighInScreen
 import com.titlechase.boxinglegacy.ui.theme.TitleChaseTheme
 
 /**
- * Milestone 3: fights wired into the navigation state machine.
+ * v2 (0.7.0): splash on every launch, intro flow, music + toggle,
+ * Continue/Load when saves exist, autosave on pause/stop, Settings
+ * and Awards screens, and the six new feature screens.
+ *
+ * Launch order: Splash (waits for a tap, never auto-advances) ->
+ * first launch ever: Story intro -> boxer creation; later launches:
+ * Start Choices (Continue / Load / New Career) when saves exist,
+ * straight to creation when none exist. The Saves screen is
+ * reachable with no career in memory, so a returning player is
+ * never forced to create a new career.
+ *
  * Fight flow: Arrange Fight -> Weigh-In -> Strategy -> Live Fight ->
  * Corner -> Strategy ... -> Result -> Interview -> Dashboard.
  */
@@ -60,6 +92,7 @@ private sealed interface Screen {
     data object Career : Screen
     data object PersonalNews : Screen
     data object BoxingNews : Screen
+    data object Awards : Screen
     data object ArrangeFight : Screen
     data object WeighIn : Screen
     data object Strategy : Screen
@@ -79,82 +112,235 @@ private sealed interface Screen {
     data object RingWalk : Screen
     data object Stable : Screen
     data object Promoter : Screen
+    data object Settings : Screen
+    data object SocialFeed : Screen
+    data object Posters : Screen
+    data object Timeline : Screen
+    data object Goals : Screen
     data class MonthSummary(val summary: com.titlechase.boxinglegacy.model.MonthSummary) : Screen
     data class Placeholder(val destination: MenuDestination) : Screen
 }
 
+/** Where the player is in the launch flow, before the main screens. */
+private enum class LaunchStage { SPLASH, STORY, CHOICES, MAIN }
+
 class MainActivity : ComponentActivity() {
+    private val gameViewModel: GameViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        gameViewModel.attach(this)
+        // The theme loop starts here, quietly, and swells as the
+        // splash name appears. It keeps playing through every tap.
+        MusicManager.start(this, swell = true)
         setContent {
             TitleChaseTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    TitleChaseApp()
+                    TitleChaseApp(gameViewModel)
                 }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        MusicManager.resume(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Music pauses with the app; progress is saved, so the
+        // player never loses a career to a phone call.
+        MusicManager.pause()
+        gameViewModel.autosave()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        gameViewModel.autosave()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        MusicManager.release()
+        SoundEffects.release()
+    }
+}
+
+@Composable
+private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
+    val context = LocalContext.current
+    val career by viewModel.career.collectAsState()
+    val world by viewModel.world.collectAsState()
+    val fightSession by viewModel.fightSession.collectAsState()
+    val preselected by viewModel.preselectedOpponent.collectAsState()
+    val saveNotice by viewModel.saveNotice.collectAsState()
+    var screen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
+    var launchStage by remember { mutableStateOf(LaunchStage.SPLASH) }
+
+    // Player settings, kept in state so every toggle applies at once,
+    // with no restart: music on/off, music volume, commentary speed,
+    // font size. All persisted in GameSettings.
+    var musicEnabled by remember {
+        mutableStateOf(GameSettings.isMusicEnabled(context))
+    }
+    var musicVolumePct by remember {
+        mutableStateOf(GameSettings.musicVolumePct(context))
+    }
+    var commentarySpeed by remember {
+        mutableStateOf(GameSettings.commentarySpeed(context))
+    }
+    var fontScale by remember {
+        mutableStateOf(GameSettings.fontScale(context))
+    }
+    val toggleMusic: () -> Unit = {
+        val next = !musicEnabled
+        musicEnabled = next
+        GameSettings.setMusicEnabled(context, next)
+        // Off stops the music at once; on resumes it at once.
+        if (next) MusicManager.start(context) else MusicManager.stop()
+    }
+
+    // Saves as they stood at launch: what decides whether the player
+    // sees the story intro, the start choices, or straight creation.
+    val launchSaves = remember { viewModel.listSaves(context) }
+    val launchAutosave = remember { viewModel.loadAutosaveInfo(context) }
+    val hasSavesAtLaunch =
+        launchSaves.isNotEmpty() || launchAutosave != null
+    val firstLaunchEver =
+        !GameSettings.hasSeenIntro(context) && !hasSavesAtLaunch
+    // Re-read when the player comes back to the choices (a save may
+    // have been loaded or deleted from the Saves screen meanwhile).
+    val choiceSaves = remember(launchStage) { viewModel.listSaves(context) }
+    val choiceAutosave = remember(launchStage) {
+        viewModel.loadAutosaveInfo(context)
+    }
+
+    // Save-file import, picked in Settings. A valid save lands in
+    // the autosave slot, so it shows up as Continue on the title
+    // screen; an invalid file changes nothing.
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val ok = viewModel.importSave(context, uri)
+            if (!ok) {
+                viewModel.showNotice("That file is not a Title Chase save")
+            }
+        }
+    }
+
+    // Font size applies live, through the whole app.
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, fontScale)
+    ) {
+        when (launchStage) {
+            LaunchStage.SPLASH -> {
+                SplashScreen(
+                    musicEnabled = musicEnabled,
+                    onToggleMusic = toggleMusic,
+                    onDone = {
+                        launchStage = when {
+                            firstLaunchEver -> LaunchStage.STORY
+                            hasSavesAtLaunch -> LaunchStage.CHOICES
+                            else -> LaunchStage.MAIN
+                        }
+                    }
+                )
+            }
+            LaunchStage.STORY -> {
+                StoryIntroScreen(
+                    musicEnabled = musicEnabled,
+                    onToggleMusic = toggleMusic,
+                    onStart = {
+                        GameSettings.setIntroSeen(context)
+                        launchStage = LaunchStage.MAIN
+                    }
+                )
+            }
+            LaunchStage.CHOICES -> {
+                StartChoicesScreen(
+                    saves = choiceSaves,
+                    autosave = choiceAutosave,
+                    musicEnabled = musicEnabled,
+                    onToggleMusic = toggleMusic,
+                    onContinue = { slot ->
+                        viewModel.loadGame(context, slot)
+                        launchStage = LaunchStage.MAIN
+                        screen = Screen.Dashboard
+                    },
+                    onLoadList = {
+                        launchStage = LaunchStage.MAIN
+                        screen = Screen.Saves
+                    },
+                    onNewCareer = {
+                        launchStage = LaunchStage.MAIN
+                        screen = Screen.Dashboard
+                    }
+                )
+            }
+            LaunchStage.MAIN -> {
+                MainScreens(
+                    viewModel = viewModel,
+                    career = career,
+                    world = world,
+                    fightSession = fightSession,
+                    preselected = preselected,
+                    saveNotice = saveNotice,
+                    screen = screen,
+                    onScreenChange = { screen = it },
+                    onBackToChoices = { launchStage = LaunchStage.CHOICES },
+                    musicEnabled = musicEnabled,
+                    onToggleMusic = toggleMusic,
+                    musicVolumePct = musicVolumePct,
+                    onVolumeChange = { pct ->
+                        musicVolumePct = pct
+                        GameSettings.setMusicVolumePct(context, pct)
+                        MusicManager.applyVolume(context)
+                    },
+                    commentarySpeed = commentarySpeed,
+                    onSpeedChange = { speed ->
+                        commentarySpeed = speed
+                        GameSettings.setCommentarySpeed(context, speed)
+                    },
+                    onFontSizeChange = { option ->
+                        fontScale = option.scale
+                        GameSettings.setFontScale(context, option.scale)
+                    },
+                    onImportSave = { importLauncher.launch("application/json") }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
-    val career by viewModel.career.collectAsState()
-    val world by viewModel.world.collectAsState()
-    val fightSession by viewModel.fightSession.collectAsState()
-    val preselected by viewModel.preselectedOpponent.collectAsState()
-    var screen by remember { mutableStateOf<Screen>(Screen.Create) }
-
+private fun MainScreens(
+    viewModel: GameViewModel,
+    career: com.titlechase.boxinglegacy.model.CareerState?,
+    world: com.titlechase.boxinglegacy.model.WorldState,
+    fightSession: com.titlechase.boxinglegacy.model.FightSession?,
+    preselected: String?,
+    saveNotice: String?,
+    screen: Screen,
+    onScreenChange: (Screen) -> Unit,
+    onBackToChoices: () -> Unit,
+    musicEnabled: Boolean,
+    onToggleMusic: () -> Unit,
+    musicVolumePct: Int,
+    onVolumeChange: (Int) -> Unit,
+    commentarySpeed: CommentarySpeed,
+    onSpeedChange: (CommentarySpeed) -> Unit,
+    onFontSizeChange: (FontSizeOption) -> Unit,
+    onImportSave: () -> Unit
+) {
+    val context = LocalContext.current
     val currentCareer = career
     when {
-        currentCareer == null -> {
-            CreationScreen(
-                onCareerCreated = { fighter, difficulty ->
-                    viewModel.createCareer(fighter, difficulty)
-                    screen = Screen.Dashboard
-                }
-            )
-        }
-        screen is Screen.Placeholder -> {
-            val destination = (screen as Screen.Placeholder).destination
-            PlaceholderScreen(
-                title = destination.title,
-                milestone = destination.milestone,
-                onBack = { screen = Screen.Dashboard }
-            )
-        }
-        screen is Screen.Rankings -> {
-            RankingsScreen(
-                world = world,
-                playerName = currentCareer.fighter.name,
-                playerRank = currentCareer.rank,
-                onBack = { screen = Screen.Dashboard }
-            )
-        }
-        screen is Screen.Career -> {
-            CareerScreen(
-                career = currentCareer,
-                onRetire = { screen = Screen.Dynasty },
-                onBack = { screen = Screen.Dashboard }
-            )
-        }
-        screen is Screen.Competitions -> {
-            CompetitionsScreen(
-                career = currentCareer,
-                onBack = { screen = Screen.Dashboard }
-            )
-        }
-        screen is Screen.Dynasty -> {
-            DynastyScreen(
-                career = currentCareer,
-                onRetireToDynasty = { mode ->
-                    viewModel.retireToDynasty(mode)
-                    screen = Screen.Dashboard
-                },
-                onBack = { screen = Screen.Dashboard }
-            )
-        }
+        // Saves is reachable with no career in memory: a returning
+        // player with a save is never forced to create a new career.
         screen is Screen.Saves -> {
-            val context = LocalContext.current
             var savesVersion by remember { mutableStateOf(0) }
             // Re-read the slots whenever the screen is re-entered or a
             // save/load/delete happens.
@@ -168,13 +354,72 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                 },
                 onLoad = { slot ->
                     viewModel.loadGame(context, slot)
-                    screen = Screen.Dashboard
+                    onScreenChange(Screen.Dashboard)
                 },
                 onDelete = { slot ->
                     viewModel.deleteSave(context, slot)
                     savesVersion++
                 },
-                onBack = { screen = Screen.Dashboard }
+                onBack = {
+                    if (currentCareer == null) {
+                        onBackToChoices()
+                    } else {
+                        onScreenChange(Screen.Dashboard)
+                    }
+                }
+            )
+        }
+        currentCareer == null -> {
+            CreationScreen(
+                onCareerCreated = { fighter, difficulty ->
+                    viewModel.createCareer(fighter, difficulty)
+                    onScreenChange(Screen.Dashboard)
+                }
+            )
+        }
+        screen is Screen.Placeholder -> {
+            val destination = (screen as Screen.Placeholder).destination
+            PlaceholderScreen(
+                title = destination.title,
+                milestone = destination.milestone,
+                onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.Rankings -> {
+            RankingsScreen(
+                world = world,
+                playerName = currentCareer.fighter.name,
+                playerRank = currentCareer.rank,
+                onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.Career -> {
+            CareerScreen(
+                career = currentCareer,
+                world = world,
+                upcomingOpponent = fightSession?.opponent?.name,
+                onRetire = { onScreenChange(Screen.Dynasty) },
+                onRetireAndCreateNew = {
+                    viewModel.retireToDynasty(PostCareerMode.SON)
+                    onScreenChange(Screen.Dashboard)
+                },
+                onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.Competitions -> {
+            CompetitionsScreen(
+                career = currentCareer,
+                onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.Dynasty -> {
+            DynastyScreen(
+                career = currentCareer,
+                onRetireToDynasty = { mode ->
+                    viewModel.retireToDynasty(mode)
+                    onScreenChange(Screen.Dashboard)
+                },
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.Amateur -> {
@@ -184,7 +429,7 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                     viewModel.fightAmateurBout(focus)?.text
                 },
                 onOlympics = { viewModel.fightOlympics() },
-                onBack = { screen = Screen.Dashboard }
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.RingWalk -> {
@@ -193,7 +438,7 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                 onSetEntrance = { music, style ->
                     viewModel.setEntrance(music, style)
                 },
-                onBack = { screen = Screen.Dashboard }
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.Stable -> {
@@ -202,7 +447,7 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                 candidates = viewModel.stableCandidates(),
                 onSign = { fighter -> viewModel.signStableFighter(fighter) },
                 onRelease = { name -> viewModel.releaseStableFighter(name) },
-                onBack = { screen = Screen.Dashboard }
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.Promoter -> {
@@ -211,20 +456,95 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                 promoters = viewModel.availablePromoters(),
                 onSign = { promoter -> viewModel.signPromoter(promoter) },
                 onLeave = { viewModel.leavePromoter() },
-                onBack = { screen = Screen.Dashboard }
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.PersonalNews -> {
             PersonalNewsScreen(
                 career = currentCareer,
                 world = world,
-                onBack = { screen = Screen.Dashboard }
+                upcomingOpponent = fightSession?.opponent?.name,
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.BoxingNews -> {
             BoxingNewsScreen(
                 world = world,
-                onBack = { screen = Screen.Dashboard }
+                onAwards = { onScreenChange(Screen.Awards) },
+                onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.Awards -> {
+            AwardsScreen(
+                career = currentCareer,
+                world = world,
+                onBack = { onScreenChange(Screen.BoxingNews) }
+            )
+        }
+        screen is Screen.SocialFeed -> {
+            SocialFeedScreen(
+                career = currentCareer,
+                world = world,
+                onReply = { id, reply ->
+                    viewModel.applyFeedReply(id, reply)
+                },
+                onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.Posters -> {
+            PostersScreen(
+                posters = currentCareer.posters,
+                onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.Timeline -> {
+            TimelineScreen(
+                career = currentCareer,
+                world = world,
+                onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.Goals -> {
+            GoalsScreen(
+                career = currentCareer,
+                world = world,
+                onBack = { onScreenChange(Screen.Dashboard) }
+            )
+        }
+        screen is Screen.Settings -> {
+            SettingsScreen(
+                musicEnabled = musicEnabled,
+                onToggleMusic = onToggleMusic,
+                musicVolumePct = musicVolumePct,
+                onVolumeChange = onVolumeChange,
+                commentarySpeed = commentarySpeed,
+                onSpeedChange = onSpeedChange,
+                fontSize = FontSizeOption.fromScale(
+                    GameSettings.fontScale(context)
+                ),
+                onFontSizeChange = onFontSizeChange,
+                onNewFighter = {
+                    viewModel.abandonCareer()
+                    onScreenChange(Screen.Dashboard)
+                },
+                onExportSave = {
+                    val uri = viewModel.prepareExport(context)
+                    if (uri == null) {
+                        viewModel.showNotice("No save file to share yet")
+                    } else {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(
+                            Intent.createChooser(intent, "Share save file")
+                        )
+                    }
+                },
+                onImportSave = onImportSave,
+                saveNotice = saveNotice,
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.MonthSummary -> {
@@ -232,11 +552,13 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
             MonthSummaryScreen(
                 summary = summary,
                 onContinue = {
-                    screen = if (summary.interview != null) {
-                        Screen.ImpromptuInterview(summary.interview)
-                    } else {
-                        Screen.Dashboard
-                    }
+                    onScreenChange(
+                        if (summary.interview != null) {
+                            Screen.ImpromptuInterview(summary.interview)
+                        } else {
+                            Screen.Dashboard
+                        }
+                    )
                 }
             )
         }
@@ -244,15 +566,18 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
             TrainingCampScreen(
                 career = currentCareer,
                 opponentStyle = fightSession?.opponent?.style,
-                onRunCamp = { focus, length, sparring ->
-                    viewModel.runTrainingCamp(focus, length, sparring)
+                onRunCamp = { focus, length, sparring, drillScore ->
+                    viewModel.runTrainingCamp(
+                        focus, length, sparring, drillScore
+                    )
                 },
-                onBack = { screen = Screen.Dashboard }
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.Finance -> {
             FinanceScreen(
                 career = currentCareer,
+                world = world,
                 buzz = viewModel.buzzTier(),
                 hireableTrainers = viewModel.hireableTrainers(),
                 availableSponsors = viewModel.availableSponsors(),
@@ -262,13 +587,35 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                 onHireDoctor = { level -> viewModel.hireDoctor(level) },
                 onBuyGym = { level -> viewModel.buyGym(level) },
                 onSignSponsor = { sponsor -> viewModel.signSponsor(sponsor) },
-                onBack = { screen = Screen.Dashboard }
+                onBuyMarket = { id, shares -> viewModel.buyMarket(id, shares) },
+                onSellMarket = { id, shares ->
+                    viewModel.sellMarket(id, shares)
+                },
+                onBuyBusiness = { id -> viewModel.buyBusiness(id) },
+                onUpgradeBusiness = { id -> viewModel.upgradeBusiness(id) },
+                onSellBusiness = { id -> viewModel.sellBusiness(id) },
+                onBuyHome = { id -> viewModel.buyHome(id) },
+                onSellHome = { viewModel.sellHome() },
+                onBuyLuxury = { id -> viewModel.buyLuxury(id) },
+                onSellLuxury = { id -> viewModel.sellLuxury(id) },
+                onFamilyTime = { viewModel.familyTime() },
+                onSendMoneyHome = { amount ->
+                    viewModel.sendMoneyHome(amount)
+                },
+                onHangOut = { name -> viewModel.hangOut(name) },
+                onDeposit = { amount -> viewModel.depositSavings(amount) },
+                onWithdraw = { amount -> viewModel.withdrawSavings(amount) },
+                onBorrow = { amount -> viewModel.borrowLoan(amount) },
+                onRepay = { amount -> viewModel.repayLoan(amount) },
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.Rivalries -> {
             RivalriesScreen(
                 career = currentCareer,
-                onBack = { screen = Screen.Dashboard }
+                world = world,
+                onCallOut = { onScreenChange(Screen.ArrangeFight) },
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.ImpromptuInterview -> {
@@ -279,23 +626,23 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                         choice,
                         fightSession?.opponent?.name
                     )
-                    screen = Screen.Dashboard
+                    onScreenChange(Screen.Dashboard)
                 }
             )
         }
         screen is Screen.PressConference -> {
             val session = fightSession
             if (session == null) {
-                screen = Screen.Dashboard
+                onScreenChange(Screen.Dashboard)
             } else {
                 PressConferenceScreen(
                     opponentName = session.opponent.name,
                     currentHype = session.hype,
                     onChoice = { choice ->
                         viewModel.applyPress(choice)
-                        screen = Screen.WeighIn
+                        onScreenChange(Screen.WeighIn)
                     },
-                    onSkip = { screen = Screen.WeighIn }
+                    onSkip = { onScreenChange(Screen.WeighIn) }
                 )
             }
         }
@@ -308,29 +655,31 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                 badBloodOf = { name -> viewModel.badBloodWith(name) },
                 onAgree = { opponent ->
                     viewModel.scheduleFight(opponent)
-                    screen = if (viewModel.pressConferenceAvailable()) {
-                        Screen.PressConference
-                    } else {
-                        Screen.WeighIn
-                    }
+                    onScreenChange(
+                        if (viewModel.pressConferenceAvailable()) {
+                            Screen.PressConference
+                        } else {
+                            Screen.WeighIn
+                        }
+                    )
                 },
-                onBack = { screen = Screen.Dashboard }
+                onBack = { onScreenChange(Screen.Dashboard) }
             )
         }
         screen is Screen.WeighIn -> {
             val session = fightSession
             if (session == null) {
-                screen = Screen.Dashboard
+                onScreenChange(Screen.Dashboard)
             } else {
                 WeighInScreen(
                     career = currentCareer,
                     session = session,
                     difficulty = currentCareer.difficulty,
                     onChoice = { choice -> viewModel.applyWeighIn(choice) },
-                    onContinue = { screen = Screen.Strategy },
+                    onContinue = { onScreenChange(Screen.Strategy) },
                     onCancel = {
                         viewModel.cancelFight()
-                        screen = Screen.Dashboard
+                        onScreenChange(Screen.Dashboard)
                     }
                 )
             }
@@ -338,23 +687,23 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
         screen is Screen.Strategy -> {
             val session = fightSession
             if (session == null) {
-                screen = Screen.Dashboard
+                onScreenChange(Screen.Dashboard)
             } else {
                 StrategyScreen(
                     career = currentCareer,
                     session = session,
                     onStrategy = { strategy ->
                         viewModel.playRound(strategy)
-                        screen = Screen.LiveFight
+                        onScreenChange(Screen.LiveFight)
                     },
-                    onBack = { screen = Screen.Dashboard }
+                    onBack = { onScreenChange(Screen.Dashboard) }
                 )
             }
         }
         screen is Screen.LiveFight -> {
             val session = fightSession
             if (session == null) {
-                screen = Screen.Dashboard
+                onScreenChange(Screen.Dashboard)
             } else {
                 LiveFightScreen(
                     session = session,
@@ -363,9 +712,9 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                     onRoundFinished = {
                         if (session.outcome != null) {
                             viewModel.finishFight()
-                            screen = Screen.FightResult
+                            onScreenChange(Screen.FightResult)
                         } else {
-                            screen = Screen.Corner
+                            onScreenChange(Screen.Corner)
                         }
                     }
                 )
@@ -374,14 +723,14 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
         screen is Screen.Corner -> {
             val session = fightSession
             if (session == null) {
-                screen = Screen.Dashboard
+                onScreenChange(Screen.Dashboard)
             } else {
                 CornerScreen(
                     session = session,
                     career = currentCareer,
                     onCorner = { choice ->
                         viewModel.applyCorner(choice)
-                        screen = Screen.Strategy
+                        onScreenChange(Screen.Strategy)
                     }
                 )
             }
@@ -390,7 +739,7 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
             val session = fightSession
             val outcome = session?.outcome
             if (session == null || outcome == null) {
-                screen = Screen.Dashboard
+                onScreenChange(Screen.Dashboard)
             } else {
                 FightResultScreen(
                     career = currentCareer,
@@ -398,10 +747,10 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                     session = session,
                     onContinue = {
                         if (outcome.playerWon && !outcome.draw) {
-                            screen = Screen.Interview
+                            onScreenChange(Screen.Interview)
                         } else {
                             viewModel.clearFight()
-                            screen = Screen.Dashboard
+                            onScreenChange(Screen.Dashboard)
                         }
                     }
                 )
@@ -410,30 +759,37 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
         screen is Screen.Interview -> {
             val session = fightSession
             if (session == null) {
-                screen = Screen.Dashboard
+                onScreenChange(Screen.Dashboard)
             } else {
                 InterviewScreen(
                     career = currentCareer,
                     session = session,
                     callOutOptions = viewModel.availableOpponents().map { opponent ->
-                        opponent to callOutBlockedReason(
-                            currentCareer.rank, opponent.rank
-                        )
+                        opponent to if (
+                            currentCareer.lastCallOutMonthKey ==
+                            currentCareer.year * 12 + currentCareer.month
+                        ) {
+                            "Already called someone out this month — one challenge a month."
+                        } else {
+                            callOutBlockedReason(
+                                currentCareer.rank, opponent.rank
+                            )
+                        }
                     },
                     onInterview = { choice ->
                         viewModel.applyInterview(choice)
                         viewModel.clearFight()
-                        screen = Screen.Dashboard
+                        onScreenChange(Screen.Dashboard)
                     },
                     onCallOut = { opponent ->
                         viewModel.applyInterview(InterviewChoice.CALL_OUT)
                         viewModel.callOut(opponent)
                         viewModel.clearFight()
-                        screen = Screen.ArrangeFight
+                        onScreenChange(Screen.ArrangeFight)
                     },
                     onSkip = {
                         viewModel.clearFight()
-                        screen = Screen.Dashboard
+                        onScreenChange(Screen.Dashboard)
                     }
                 )
             }
@@ -441,31 +797,44 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
         else -> {
             DashboardScreen(
                 career = currentCareer,
+                world = world,
                 onMenu = { destination ->
-                    screen = when (destination) {
-                        MenuDestination.PERSONAL_NEWS -> Screen.PersonalNews
-                        MenuDestination.CAREER -> Screen.Career
-                        MenuDestination.BOXING_NEWS -> Screen.BoxingNews
-                        MenuDestination.RANKINGS -> Screen.Rankings
-                        MenuDestination.ADVANCE_MONTH -> Screen.MonthSummary(viewModel.advanceMonth())
-                        MenuDestination.ARRANGE_FIGHT -> Screen.ArrangeFight
-                        MenuDestination.FINANCE -> Screen.Finance
-                        MenuDestination.RIVALRIES -> Screen.Rivalries
-                        MenuDestination.TRAINING_CAMP -> Screen.TrainingCamp
-                        MenuDestination.SAVE_LOAD -> Screen.Saves
-                        MenuDestination.COMPETITIONS -> Screen.Competitions
-                        MenuDestination.DYNASTY -> Screen.Dynasty
-                        MenuDestination.AMATEUR -> Screen.Amateur
-                        MenuDestination.RING_WALK -> Screen.RingWalk
-                        MenuDestination.STABLE -> Screen.Stable
-                        MenuDestination.PROMOTER -> Screen.Promoter
-                        else -> Screen.Placeholder(destination)
-                    }
+                    onScreenChange(
+                        when (destination) {
+                            MenuDestination.PERSONAL_NEWS -> Screen.PersonalNews
+                            MenuDestination.CAREER -> Screen.Career
+                            MenuDestination.BOXING_NEWS -> Screen.BoxingNews
+                            MenuDestination.RANKINGS -> Screen.Rankings
+                            MenuDestination.ADVANCE_MONTH ->
+                                Screen.MonthSummary(viewModel.advanceMonth())
+                            MenuDestination.ARRANGE_FIGHT -> Screen.ArrangeFight
+                            MenuDestination.FINANCE -> Screen.Finance
+                            MenuDestination.RIVALRIES -> Screen.Rivalries
+                            MenuDestination.TRAINING_CAMP -> Screen.TrainingCamp
+                            MenuDestination.SAVE_LOAD -> Screen.Saves
+                            MenuDestination.COMPETITIONS -> Screen.Competitions
+                            MenuDestination.DYNASTY -> Screen.Dynasty
+                            MenuDestination.AMATEUR -> Screen.Amateur
+                            MenuDestination.RING_WALK -> Screen.RingWalk
+                            MenuDestination.STABLE -> Screen.Stable
+                            MenuDestination.PROMOTER -> Screen.Promoter
+                            MenuDestination.SOCIAL_FEED -> Screen.SocialFeed
+                            MenuDestination.POSTERS -> Screen.Posters
+                            MenuDestination.TIMELINE -> Screen.Timeline
+                            MenuDestination.GOALS -> Screen.Goals
+                            else -> Screen.Placeholder(destination)
+                        }
+                    )
                 },
                 onNewCareer = {
                     viewModel.abandonCareer()
-                    screen = Screen.Create
-                }
+                    onScreenChange(Screen.Dashboard)
+                },
+                musicEnabled = musicEnabled,
+                onToggleMusic = onToggleMusic,
+                onOpenSettings = { onScreenChange(Screen.Settings) },
+                saveNotice = saveNotice,
+                onClearSaveNotice = { viewModel.clearSaveNotice() }
             )
         }
     }

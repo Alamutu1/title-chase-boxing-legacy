@@ -24,6 +24,8 @@ import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.GoldButton
 import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
+import com.titlechase.boxinglegacy.ui.theme.SectionHeader
+import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.SectionTitle
 
 private val monthNames = listOf(
@@ -39,19 +41,20 @@ private val monthNames = listOf(
 fun MonthSummaryScreen(summary: MonthSummary, onContinue: () -> Unit) {
     val monthName = monthNames.getOrElse(summary.month - 1) { "" }
 
+    // No Back here: the month has advanced, and CONTINUE is the only
+    // way forward (to the interview, or the dashboard). The screen
+    // still wears the Dashboard section's colours.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavyBackground)
+            .background(SectionId.DASHBOARD.background)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.Top
     ) {
-        Text(
-            text = "MONTH $monthName ${summary.year}",
-            color = Gold,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold
+        SectionHeader(
+            section = SectionId.DASHBOARD,
+            title = "Month $monthName ${summary.year}"
         )
 
         Spacer(modifier = Modifier.height(16.dp))

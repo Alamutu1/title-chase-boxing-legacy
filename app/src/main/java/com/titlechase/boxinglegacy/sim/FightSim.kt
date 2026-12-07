@@ -4,6 +4,7 @@ import com.titlechase.boxinglegacy.model.Attributes
 import com.titlechase.boxinglegacy.model.CommentaryLine
 import com.titlechase.boxinglegacy.model.CompuboxStats
 import com.titlechase.boxinglegacy.model.Difficulty
+import com.titlechase.boxinglegacy.model.FightAction
 import com.titlechase.boxinglegacy.model.FightMethod
 import com.titlechase.boxinglegacy.model.FightOutcome
 import com.titlechase.boxinglegacy.model.FightSession
@@ -27,6 +28,201 @@ private const val KNOCKDOWNS_FOR_TKO = 3
 
 /** Robbery chance on Hard only, and only when the player clearly won. */
 private const val HARD_ROBBERY_CHANCE = 0.08
+
+/** v2 knockdown tuning (headless mirror: tools/fight-sim.py). A fall
+ * costs 8 health (was 12). See knockdownChance for the per-punch roll. */
+private const val KNOCKDOWN_FALL_DAMAGE = 8
+private const val KNOCKDOWN_RISE_DAMAGE = 5
+private const val KNOCKDOWN_RISE_STAMINA_COST = 10
+/** A cut opens on a big punch against a worn-down man; swelling on a
+ * big punch against a hurt man. */
+private const val CUT_CHANCE = 0.03
+private const val CUT_HEALTH_GATE = 80
+private const val SWELLING_CHANCE = 0.04
+private const val SWELLING_HEALTH_GATE = 50
+private const val SWELLING_HIT_PENALTY = 0.03
+/** While cut, the victim takes +10% damage. */
+private const val CUT_DAMAGE_MULT = 1.1
+/** Doctor stoppage on a cut with low health; the opponent's corner has
+ * no Elite cutman, so his 25% roll always applies. */
+private const val DOCTOR_STOP_CHANCE = 0.25
+private const val DOCTOR_STOP_HEALTH = 30
+/** Corner stoppage when a man beats the count but is badly hurt. */
+private const val CORNER_STOP_CHANCE = 0.35
+private const val CORNER_STOP_HEALTH = 25
+/** Referee stoppage: a big punch leaving a previously floored man at
+ * 10 health or less — he cannot defend himself any more. */
+private const val REF_STOP_HEALTH = 10
+/** Corner shouts on a big punch against a hurt man; crowd roars on a
+ * big punch or a knockdown. */
+private const val CORNER_SHOUT_CHANCE = 0.25
+private const val CROWD_ROAR_CHANCE = 0.30
+private const val HURT_CORNER_HEALTH = 50
+
+/**
+ * v2 knockdown chance, per landed punch. A jab almost never drops a
+ * man; a big uppercut from a puncher onto a hurt, weak chin does.
+ * Clamped 0.002..0.20. Mirrored in tools/fight-sim.py.
+ */
+private fun knockdownChance(
+    isBig: Boolean,
+    punchMult: Double,
+    attackerPower: Int,
+    attackerKillerInstinct: Int,
+    victimChin: Int,
+    victimHealthAfterDamage: Int,
+    victimTraitMult: Double
+): Double {
+    val base = if (isBig) 0.045 else 0.006
+    val chance = base *
+        (0.6 + attackerPower / 100.0) *
+        (1.6 - victimChin / 100.0) *
+        (1.0 + (100 - victimHealthAfterDamage.coerceAtLeast(0)) / 100.0) *
+        punchMult *
+        (1.0 + (attackerKillerInstinct - 50) * 0.004) *
+        victimTraitMult
+    return chance.coerceIn(0.002, 0.20)
+}
+
+/** How much each punch type threatens a knockdown. */
+private fun punchMult(action: FightAction): Double = when (action) {
+    FightAction.UPPERCUT -> 1.4
+    FightAction.HOOK -> 1.2
+    FightAction.COMBINATION -> 1.1
+    FightAction.CROSS -> 1.0
+    FightAction.COUNTER -> 1.0
+    FightAction.JAB -> 0.6
+    FightAction.BODY_SHOT -> 0.5
+    else -> 1.0
+}
+
+/**
+ * The player's own traits, straight off his trait list: a glass jaw
+ * goes down half as easily again, an iron chin half as easily.
+ */
+private fun playerTraitMult(player: Fighter): Double = when {
+    hasTrait(player, Trait.GLASS_JAW) -> 1.5
+    hasTrait(player, Trait.IRON_CHIN) -> 0.5
+    else -> 1.0
+}
+
+/**
+ * Opponents carry no trait list in the model, so their chin reads
+ * straight off the attribute: a chin of 88+ is an iron chin, 45 or
+ * less is a glass jaw. That reproduces the headless mirror's
+ * archetypes exactly (iron-chin opponents there sit at chin 90).
+ */
+private fun opponentTraitMult(victimChin: Int): Double = when {
+    victimChin >= 88 -> 0.5
+    victimChin <= 45 -> 1.5
+    else -> 1.0
+}
+
+/**
+ * Beat-the-count chance. Chin, heart and recovery help; the health
+ * he has left helps; every extra knockdown in the round hurts by
+ * 0.20. Clamped 0.10..0.95. Mirrored in tools/fight-sim.py.
+ */
+private fun beatCountChance(
+    chin: Int,
+    heart: Int,
+    recovery: Int,
+    health: Int,
+    extraKdsThisRound: Int
+): Double {
+    val chance = 0.62 + (chin - 60) * 0.006 + (heart - 60) * 0.006 +
+        (recovery - 60) * 0.003 + health.coerceAtLeast(0) * 0.003 -
+        0.20 * extraKdsThisRound
+    return chance.coerceIn(0.10, 0.95)
+}
+
+/** What the referee's count decided. */
+private sealed interface CountOutcome {
+    /** Beat the count, rising at [riseAt] (3..9). */
+    data class Beat(val riseAt: Int) : CountOutcome
+
+    /** Counted out at ten: knockout. */
+    data object CountedOut : CountOutcome
+}
+
+/**
+ * The referee's count, as its own lines in the same event stream as
+ * the rest of the fight: "The referee counts... 1...", "2...", "3..."
+ * — one line per number actually reached — then either "HE BEATS THE
+ * COUNT AT {n}!" plus a wobbly line, or "HE'S NOT GETTING UP — 10!
+ * KNOCKOUT!". A man at zero health after the fall cannot rise: the
+ * count runs to ten. The count lines are big and colour-coded like
+ * every big moment (gold when the opponent is down, red when the
+ * player is down), so the 2D view, the big number and the log all
+ * say the same thing at the same time.
+ */
+private fun runRefereeCount(
+    lines: MutableList<CommentaryLine>,
+    time: String,
+    victimIsPlayer: Boolean,
+    victimAttrs: Attributes,
+    healthAfterFall: Int,
+    extraKdsThisRound: Int,
+    random: Random
+): CountOutcome {
+    val beatChance = beatCountChance(
+        victimAttrs.chin, victimAttrs.heart, victimAttrs.recovery,
+        healthAfterFall, extraKdsThisRound
+    )
+    val goodForPlayer = !victimIsPlayer
+    val beats = healthAfterFall > 0 && random.nextDouble() < beatChance
+    if (beats) {
+        val riseAt = (10 - (beatChance * 6).roundToInt() +
+            random.nextInt(-1, 2)).coerceIn(3, 9)
+        for (n in 1..riseAt) {
+            lines += CommentaryLine(
+                time = time,
+                text = if (n == 1) "The referee counts... 1..." else "$n...",
+                goodForPlayer = goodForPlayer,
+                big = true,
+                action = FightAction.COUNT
+            )
+        }
+        lines += CommentaryLine(
+            time = time,
+            text = "HE BEATS THE COUNT AT $riseAt!",
+            goodForPlayer = goodForPlayer,
+            big = true,
+            action = FightAction.HURT
+        )
+        lines += CommentaryLine(
+            time = time,
+            text = if (victimIsPlayer) {
+                "You are up, but your legs are gone — " +
+                    "you are running on heart now."
+            } else {
+                "He is up, but his legs are gone — " +
+                    "he is running on heart now."
+            },
+            goodForPlayer = goodForPlayer,
+            big = false,
+            action = FightAction.HURT
+        )
+        return CountOutcome.Beat(riseAt)
+    }
+    for (n in 1..10) {
+        lines += CommentaryLine(
+            time = time,
+            text = if (n == 1) "The referee counts... 1..." else "$n...",
+            goodForPlayer = goodForPlayer,
+            big = true,
+            action = FightAction.COUNT
+        )
+    }
+    lines += CommentaryLine(
+        time = time,
+        text = "HE'S NOT GETTING UP — 10! KNOCKOUT!",
+        goodForPlayer = goodForPlayer,
+        big = true,
+        action = FightAction.KNOCKOUT
+    )
+    return CountOutcome.CountedOut
+}
 
 fun startSession(
     player: Fighter,
@@ -65,7 +261,20 @@ fun startSession(
         outcome = null,
         bestPunch = "",
         moraleBoost = moraleBoost,
-        judges = judges
+        judges = judges,
+        // v2: no cut, no swelling, no count yet, no hurt line shown.
+        cut = false,
+        oppCut = false,
+        playerSwelling = false,
+        oppSwelling = false,
+        lastRiseAt = 0,
+        countOut = false,
+        playerCountOut = false,
+        oppStopped = false,
+        playerHurt50Shown = false,
+        playerHurt30Shown = false,
+        oppHurt50Shown = false,
+        oppHurt30Shown = false
     )
 }
 
@@ -123,50 +332,60 @@ private fun styleCounterBonus(style: Style): Double = when (style) {
     else -> 0.0
 }
 
+/** Land lines carry their physical action, so the 2D view can draw it. */
 private val PLAYER_LAND_LINES = listOf(
-    "You land a sharp jab",
-    "You snap {opp}'s head back with a right hand",
-    "You catch {opp} with a clean left hook",
-    "You drive a combination into {opp}",
-    "You find the range with a stiff jab",
-    "You rip a hook to {opp}'s body",
-    "You land a DEVASTATING lead left hook",
-    "You smash a right cross through {opp}'s guard"
+    "You land a sharp jab" to FightAction.JAB,
+    "You snap {opp}'s head back with a right hand" to FightAction.CROSS,
+    "You catch {opp} with a clean left hook" to FightAction.HOOK,
+    "You drive a combination into {opp}" to FightAction.COMBINATION,
+    "You find the range with a stiff jab" to FightAction.JAB,
+    "You rip a hook to {opp}'s body" to FightAction.BODY_SHOT,
+    "You land a DEVASTATING lead left hook" to FightAction.HOOK,
+    "You smash a right cross through {opp}'s guard" to FightAction.CROSS
 )
 
 private val PLAYER_BIG_LINES = listOf(
-    "You land a DEVASTATING lead left hook — and you can see the shock on {opp}'s face!",
-    "{opp} IS WOBBLING with over two minutes left! — he felt that one!",
-    "You land a CRUSHING right hand — {opp} is hurt BAD!",
-    "A thunderous uppercut from you — {opp} is on unsteady legs!"
+    "You land a DEVASTATING lead left hook — and you can see the shock on {opp}'s face!" to FightAction.HOOK,
+    "{opp} IS WOBBLING with over two minutes left! — he felt that one!" to FightAction.HURT,
+    "You land a CRUSHING right hand — {opp} is hurt BAD!" to FightAction.CROSS,
+    "A thunderous uppercut from you — {opp} is on unsteady legs!" to FightAction.UPPERCUT
 )
 
 private val OPP_LAND_LINES = listOf(
-    "{opp} lands a jab",
-    "{opp} catches you with a right hand",
-    "{opp} snaps your head back with a left hook",
-    "{opp} drives a combination into you",
-    "{opp} lands a body shot",
-    "{opp} lands a devastating right hand — puts you on your heels!"
+    "{opp} lands a jab" to FightAction.JAB,
+    "{opp} catches you with a right hand" to FightAction.CROSS,
+    "{opp} snaps your head back with a left hook" to FightAction.HOOK,
+    "{opp} drives a combination into you" to FightAction.COMBINATION,
+    "{opp} lands a body shot" to FightAction.BODY_SHOT,
+    "{opp} lands a devastating right hand — puts you on your heels!" to FightAction.CROSS
 )
 
 private val OPP_BIG_LINES = listOf(
-    "{opp} lands a DEVASTATING right hand — you are rocked!",
-    "You are HURT! {opp} smells blood and pours it on!",
-    "{opp} detonates a huge uppercut — your legs wobble!"
+    "{opp} lands a DEVASTATING right hand — you are rocked!" to FightAction.CROSS,
+    "You are HURT! {opp} smells blood and pours it on!" to FightAction.HURT,
+    "{opp} detonates a huge uppercut — your legs wobble!" to FightAction.UPPERCUT
 )
 
 private val MISS_LINES = listOf(
-    "Smart defence from you — {opp}'s educated jab goes nowhere!",
-    "{opp} swings and misses — you slip it cleanly!",
-    "You make {opp} miss with the jab",
-    "{opp} can't find you — you slide out of range"
+    "Smart defence from you — {opp}'s educated jab goes nowhere!" to FightAction.BLOCK,
+    "{opp} swings and misses — you slip it cleanly!" to FightAction.DODGE,
+    "You make {opp} miss with the jab" to FightAction.DODGE,
+    "{opp} can't find you — you slide out of range" to FightAction.DODGE
 )
 
 private val PLAYER_MISS_LINES = listOf(
-    "You swing and miss — {opp} is gone before it lands",
-    "{opp} slips your jab",
-    "Your hook whistles past {opp}'s chin"
+    "You swing and miss — {opp} is gone before it lands" to FightAction.DODGE,
+    "{opp} slips your jab" to FightAction.DODGE,
+    "Your hook whistles past {opp}'s chin" to FightAction.DODGE
+)
+
+/** v2: crowd roars for a big punch or a knockdown — every seat in
+ * the house is empty, the place is shaking. */
+private val CROWD_LINES = listOf(
+    "Every seat in the house is empty — the crowd is on its feet!",
+    "The arena is shaking — the crowd can smell a finish coming!",
+    "The whole place is roaring now!",
+    "Listen to this crowd — they have never heard a noise like it!"
 )
 
 private val FLAVOUR_LINES = listOf(
@@ -174,8 +393,10 @@ private val FLAVOUR_LINES = listOf(
     "{opp}'s trainer is going BALLISTIC in the corner!",
     "The referee is watching this VERY closely!",
     "The crowd roars with every exchange!",
-    "Your corner is screaming for the jab!"
-)
+    "Your corner is screaming for the jab!",
+    "His corner is begging him to stay away and survive!",
+    "Your corner is yelling at you to keep your hands up!"
+) + CROWD_LINES
 
 private val COUNTER_LINES = listOf(
     "You make him pay — a counter right hand lands clean!",
@@ -245,11 +466,20 @@ fun simulateRound(
 ): Pair<FightSession, RoundResult> {
     val round = session.currentRound + 1
     val lines = mutableListOf<CommentaryLine>()
+    // v2: the bell is a sound effect AND a line in the event stream.
+    // Round 1 opens with the opening bell; later rounds ring in.
+    // LiveFightScreen plays the bell sound whenever a BELL line is
+    // revealed, music on or off.
     lines += CommentaryLine(
         time = "3:00",
-        text = "Round $round — the bell rings!",
+        text = if (round == 1) {
+            "DING! The opening bell rings — the fight is on!"
+        } else {
+            "Round $round — the bell rings!"
+        },
         goodForPlayer = null,
-        big = false
+        big = false,
+        action = FightAction.BELL
     )
 
     val playerStyle = player.style
@@ -278,7 +508,8 @@ fun simulateRound(
             time = "2:59",
             text = "The crowd roars as you make your ring walk!",
             goodForPlayer = true,
-            big = false
+            big = false,
+            action = FightAction.FLAVOUR
         )
     }
 
@@ -292,6 +523,19 @@ fun simulateRound(
     var oppKnockdowns = 0
     // Milestone 4: a cut opened earlier in the fight stays open.
     var cut = session.cut
+    // v2: the opponent's cut and swelling on either side stay open too.
+    var oppCut = session.oppCut
+    var playerSwelling = session.playerSwelling
+    var oppSwelling = session.oppSwelling
+    // v2: the referee's count, and hurt escalation (once per fight).
+    var lastRiseAt = session.lastRiseAt
+    var countOut = session.countOut
+    var playerCountOut = session.playerCountOut
+    var oppStopped = session.oppStopped
+    var playerHurt50Shown = session.playerHurt50Shown
+    var playerHurt30Shown = session.playerHurt30Shown
+    var oppHurt50Shown = session.oppHurt50Shown
+    var oppHurt30Shown = session.oppHurt30Shown
     var stats = session.stats
     var bestPunch = session.bestPunch
 
@@ -314,13 +558,15 @@ fun simulateRound(
         val time = times.getOrElse(exchange) { "0:30" }
 
         // ---- Player attacks ----
+        // A swollen eye costs -0.03 hit chance for the rest of the fight.
         val playerHitChance = (
             0.45 +
                 (playerAttrs.accuracy + playerAttrs.speed -
                     oppAttrs.defence - oppAttrs.speed) * 0.004 +
                 styleHitBonus(playerStyle) - styleEvasion(oppStyle) +
                 strategy.accuracyMod * 0.01 -
-                if (slowStart) 0.05 else 0.0
+                if (slowStart) 0.05 else 0.0 -
+                if (playerSwelling) SWELLING_HIT_PENALTY else 0.0
             ).coerceIn(0.15, 0.85)
         val playerLands = random.nextDouble() < playerHitChance
         stats = stats.copy(playerThrown = stats.playerThrown + 1)
@@ -335,7 +581,12 @@ fun simulateRound(
                 difficultyPlayerDamage(difficulty)).roundToInt()
                 .coerceAtLeast(1)
             val chinFactor = (1.0 - oppAttrs.chin / 220.0).coerceIn(0.55, 1.0)
-            val dealt = (damage * chinFactor).roundToInt().coerceAtLeast(1)
+            var dealt = (damage * chinFactor).roundToInt().coerceAtLeast(1)
+            // A cut eye bleeds: every clean shot hurts more while it is open.
+            if (oppCut) {
+                dealt = (dealt * CUT_DAMAGE_MULT).roundToInt().coerceAtLeast(1)
+            }
+            val oppHealthBefore = oppHealth
             oppHealth -= dealt
             playerDamage += dealt
             stats = stats.copy(
@@ -343,7 +594,7 @@ fun simulateRound(
                 playerPower = stats.playerPower + if (isBig) 1 else 0,
                 playerJabs = stats.playerJabs + if (!isBig) 1 else 0
             )
-            val template = if (isBig) {
+            val (template, action) = if (isBig) {
                 PLAYER_BIG_LINES.random(random)
             } else {
                 PLAYER_LAND_LINES.random(random)
@@ -352,50 +603,231 @@ fun simulateRound(
                 time = time,
                 text = template.replace("{opp}", session.opponent.name),
                 goodForPlayer = true,
-                big = isBig
+                big = isBig,
+                action = action
             )
             if (isBig && dealt >= 12 && bestPunch.isBlank()) {
                 bestPunch = "Round $round: a crushing right hand that had " +
                     "${session.opponent.name} wobbling."
             }
-            if (isBig && oppHealth <= 35 && oppHealth > 0) {
-                oppHealth -= 12
+            // v2 hurt escalation: crossing 50, then 30, once per fight.
+            if (!oppHurt50Shown && oppHealthBefore >= 50 && oppHealth < 50) {
+                oppHurt50Shown = true
+                lines += CommentaryLine(
+                    time = time,
+                    text = "${session.opponent.name} is wobbling — " +
+                        "that shot took something out of him!",
+                    goodForPlayer = true,
+                    big = false,
+                    action = FightAction.HURT
+                )
+            }
+            if (!oppHurt30Shown && oppHealthBefore >= 30 && oppHealth < 30) {
+                oppHurt30Shown = true
+                lines += CommentaryLine(
+                    time = time,
+                    text = "${session.opponent.name} is in real trouble now — " +
+                        "he is holding on by a thread!",
+                    goodForPlayer = true,
+                    big = true,
+                    action = FightAction.HURT
+                )
+            }
+            // v2 corner shout: a big punch on a hurt man brings his
+            // corner to its feet.
+            if (isBig && oppHealth < HURT_CORNER_HEALTH &&
+                random.nextDouble() < CORNER_SHOUT_CHANCE
+            ) {
+                lines += CommentaryLine(
+                    time = time,
+                    text = "His corner is yelling at him to tie you up " +
+                        "and survive!",
+                    goodForPlayer = true,
+                    big = false,
+                    action = FightAction.FLAVOUR
+                )
+            }
+            // v2 crowd roar on a big punch.
+            if (isBig && random.nextDouble() < CROWD_ROAR_CHANCE) {
+                lines += CommentaryLine(
+                    time = time,
+                    text = CROWD_LINES.random(random)
+                        .replace("{opp}", session.opponent.name),
+                    goodForPlayer = null,
+                    big = false,
+                    action = FightAction.FLAVOUR
+                )
+            }
+            // v2 knockdown: a per-punch roll, not a health gate. Counters
+            // do not roll (the headless mirror rolls only on exchanges).
+            val kdChance = knockdownChance(
+                isBig, punchMult(action), playerAttrs.power,
+                playerAttrs.killerInstinct, oppAttrs.chin, oppHealth,
+                opponentTraitMult(oppAttrs.chin)
+            )
+            if (random.nextDouble() < kdChance) {
+                oppHealth -= KNOCKDOWN_FALL_DAMAGE
                 oppKnockdowns += 1
                 stats = stats.copy(oppKnockdowns = stats.oppKnockdowns + 1)
                 lines += CommentaryLine(
                     time = time,
-                    text = "${session.opponent.name} IS DOWN! The referee starts the count!",
+                    text = "Down he goes! ${session.opponent.name} " +
+                        "hits the canvas!",
                     goodForPlayer = true,
-                    big = true
+                    big = true,
+                    action = FightAction.KNOCKDOWN
                 )
+                when (val count = runRefereeCount(
+                    lines, time, victimIsPlayer = false,
+                    victimAttrs = oppAttrs, healthAfterFall = oppHealth,
+                    extraKdsThisRound = oppKnockdowns - 1, random = random
+                )) {
+                    is CountOutcome.Beat -> {
+                        lastRiseAt = count.riseAt
+                        oppHealth = (oppHealth - KNOCKDOWN_RISE_DAMAGE)
+                            .coerceAtLeast(1)
+                        oppStamina = (oppStamina - KNOCKDOWN_RISE_STAMINA_COST)
+                            .coerceAtLeast(5)
+                        if (oppKnockdowns >= KNOCKDOWNS_FOR_TKO) {
+                            ended = true
+                            endReason = "tko"
+                            lines += CommentaryLine(
+                                time = time,
+                                text = "Three knockdowns in the round — " +
+                                    "the referee waves it off!",
+                                goodForPlayer = true,
+                                big = true,
+                                action = FightAction.TKO
+                            )
+                        } else if (oppHealth < CORNER_STOP_HEALTH) {
+                            // He beat the count but he is badly hurt:
+                            // the corner decides, never silently.
+                            if (random.nextDouble() < CORNER_STOP_CHANCE) {
+                                oppStopped = true
+                                ended = true
+                                endReason = "tko"
+                                lines += CommentaryLine(
+                                    time = time,
+                                    text = "His corner throws in the towel!",
+                                    goodForPlayer = true,
+                                    big = true,
+                                    action = FightAction.TKO
+                                )
+                            } else {
+                                lines += CommentaryLine(
+                                    time = time,
+                                    text = "His corner lets him go on — " +
+                                        "but the doctor is watching closely.",
+                                    goodForPlayer = false,
+                                    big = false,
+                                    action = FightAction.FLAVOUR
+                                )
+                            }
+                        }
+                        if (!ended &&
+                            random.nextDouble() < CROWD_ROAR_CHANCE
+                        ) {
+                            lines += CommentaryLine(
+                                time = time,
+                                text = CROWD_LINES.random(random)
+                                    .replace("{opp}", session.opponent.name),
+                                goodForPlayer = null,
+                                big = false,
+                                action = FightAction.FLAVOUR
+                            )
+                        }
+                    }
+                    CountOutcome.CountedOut -> {
+                        countOut = true
+                        ended = true
+                        endReason = "knockout"
+                    }
+                }
             }
-            if (oppHealth <= 0) {
-                ended = true
-                endReason = "knockout"
-                lines += CommentaryLine(
-                    time = time,
-                    text = "${session.opponent.name} IS OUT ON HIS FEET! " +
-                        "The referee could stop this at any moment!",
-                    goodForPlayer = true,
-                    big = true
-                )
-            } else if (oppKnockdowns >= KNOCKDOWNS_FOR_TKO) {
-                ended = true
-                endReason = "tko"
-                lines += CommentaryLine(
-                    time = time,
-                    text = "Three knockdowns in the round — the referee waves it off!",
-                    goodForPlayer = true,
-                    big = true
-                )
+            if (!ended) {
+                // v2: a big punch on a worn-down man can open a cut.
+                if (isBig && !oppCut && oppHealth < CUT_HEALTH_GATE &&
+                    random.nextDouble() < CUT_CHANCE
+                ) {
+                    oppCut = true
+                    lines += CommentaryLine(
+                        time = time,
+                        text = "A cut has opened over " +
+                            "${session.opponent.name}'s eye — he is bleeding!",
+                        goodForPlayer = true,
+                        big = true,
+                        action = FightAction.CUT
+                    )
+                }
+                // v2: a big punch on a hurt man can swell the eye shut.
+                if (isBig && !oppSwelling &&
+                    oppHealth < SWELLING_HEALTH_GATE &&
+                    random.nextDouble() < SWELLING_CHANCE
+                ) {
+                    oppSwelling = true
+                    lines += CommentaryLine(
+                        time = time,
+                        text = "The swelling around " +
+                            "${session.opponent.name}'s eye is closing it fast!",
+                        goodForPlayer = true,
+                        big = false,
+                        action = FightAction.HURT
+                    )
+                }
+                if (oppHealth <= 0) {
+                    ended = true
+                    endReason = "knockout"
+                    lines += CommentaryLine(
+                        time = time,
+                        text = "${session.opponent.name} IS OUT ON HIS FEET! " +
+                            "The referee could stop this at any moment!",
+                        goodForPlayer = true,
+                        big = true,
+                        action = FightAction.KNOCKOUT
+                    )
+                } else if (isBig && oppHealth <= REF_STOP_HEALTH &&
+                    stats.oppKnockdowns > 0
+                ) {
+                    // v2 referee stoppage: floored already this fight
+                    // and now he cannot defend himself any more.
+                    oppStopped = true
+                    ended = true
+                    endReason = "tko"
+                    lines += CommentaryLine(
+                        time = time,
+                        text = "The referee steps in — he cannot defend " +
+                            "himself any more!",
+                        goodForPlayer = true,
+                        big = true,
+                        action = FightAction.TKO
+                    )
+                } else if (oppCut && oppHealth < DOCTOR_STOP_HEALTH &&
+                    random.nextDouble() < DOCTOR_STOP_CHANCE
+                ) {
+                    // The ringside doctor stops it on the cut. His corner
+                    // has no Elite cutman, so the roll always applies.
+                    oppStopped = true
+                    ended = true
+                    endReason = "tko"
+                    lines += CommentaryLine(
+                        time = time,
+                        text = "The ringside doctor takes a long look at " +
+                            "${session.opponent.name}'s cut — and waves the " +
+                            "fight off!",
+                        goodForPlayer = true,
+                        big = true,
+                        action = FightAction.TKO
+                    )
+                }
             }
         } else {
+            val (missText, missAction) = PLAYER_MISS_LINES.random(random)
             lines += CommentaryLine(
                 time = time,
-                text = PLAYER_MISS_LINES.random(random)
-                    .replace("{opp}", session.opponent.name),
+                text = missText.replace("{opp}", session.opponent.name),
                 goodForPlayer = null,
-                big = false
+                big = false,
+                action = missAction
             )
             // Counter-punching: a missed punch can be punished.
             // A counter-puncher's bonus applies on top of the attribute.
@@ -414,7 +846,8 @@ fun simulateRound(
                     text = COUNTER_LINES.random(random)
                         .replace("{opp}", session.opponent.name),
                     goodForPlayer = true,
-                    big = false
+                    big = false,
+                    action = FightAction.COUNTER
                 )
             }
         }
@@ -422,12 +855,14 @@ fun simulateRound(
         if (ended) break
 
         // ---- Opponent attacks ----
+        // A swollen eye costs -0.03 hit chance for the rest of the fight.
         val oppHitChance = (
             0.45 +
                 (oppAttrs.accuracy + oppAttrs.speed -
                     playerAttrs.defence - playerAttrs.speed) * 0.004 +
                 styleHitBonus(oppStyle) - styleEvasion(playerStyle) -
-                strategy.defenceMod * 0.01
+                strategy.defenceMod * 0.01 -
+                if (oppSwelling) SWELLING_HIT_PENALTY else 0.0
             ).coerceIn(0.15, 0.85)
         val oppLands = random.nextDouble() < oppHitChance
         stats = stats.copy(oppThrown = stats.oppThrown + 1)
@@ -446,7 +881,10 @@ fun simulateRound(
                 damage = (damage * 0.8).roundToInt().coerceAtLeast(1)
             }
             // A cut eye bleeds: every clean shot hurts more while it is open.
-            if (cut) damage = (damage * 1.1).roundToInt().coerceAtLeast(1)
+            if (cut) {
+                damage = (damage * CUT_DAMAGE_MULT).roundToInt().coerceAtLeast(1)
+            }
+            val playerHealthBefore = playerHealth
             playerHealth -= damage
             oppDamage += damage
             stats = stats.copy(
@@ -454,81 +892,234 @@ fun simulateRound(
                 oppPower = stats.oppPower + if (isBig) 1 else 0,
                 oppJabs = stats.oppJabs + if (!isBig) 1 else 0
             )
-            val template = if (isBig) {
+            val (oppTemplate, oppAction) = if (isBig) {
                 OPP_BIG_LINES.random(random)
             } else {
                 OPP_LAND_LINES.random(random)
             }
             lines += CommentaryLine(
                 time = time,
-                text = template.replace("{opp}", session.opponent.name),
+                text = oppTemplate.replace("{opp}", session.opponent.name),
                 goodForPlayer = false,
-                big = isBig
+                big = isBig,
+                action = oppAction
             )
-            // A big punch can open a cut over the eye.
-            if (isBig && !cut && random.nextDouble() < 0.15) {
-                cut = true
+            // v2 hurt escalation: crossing 50, then 30, once per fight.
+            if (!playerHurt50Shown &&
+                playerHealthBefore >= 50 && playerHealth < 50
+            ) {
+                playerHurt50Shown = true
                 lines += CommentaryLine(
                     time = time,
-                    text = "A cut has opened over your eye! The corner " +
-                        "will need to work on that between rounds.",
+                    text = "You are hurt — your legs feel heavy under you!",
                     goodForPlayer = false,
-                    big = true
+                    big = false,
+                    action = FightAction.HURT
                 )
             }
-            if (isBig && playerHealth <= 35 && playerHealth > 0) {
-                playerHealth -= 12
+            if (!playerHurt30Shown &&
+                playerHealthBefore >= 30 && playerHealth < 30
+            ) {
+                playerHurt30Shown = true
+                lines += CommentaryLine(
+                    time = time,
+                    text = "You are in deep trouble — you have to " +
+                        "survive this round!",
+                    goodForPlayer = false,
+                    big = true,
+                    action = FightAction.HURT
+                )
+            }
+            // v2 corner shout: a big punch on a hurt man brings his
+            // corner to its feet.
+            if (isBig && playerHealth < HURT_CORNER_HEALTH &&
+                random.nextDouble() < CORNER_SHOUT_CHANCE
+            ) {
+                lines += CommentaryLine(
+                    time = time,
+                    text = "Your corner is shouting for you to hold on " +
+                        "and clinch!",
+                    goodForPlayer = false,
+                    big = false,
+                    action = FightAction.FLAVOUR
+                )
+            }
+            // v2 crowd roar on a big punch.
+            if (isBig && random.nextDouble() < CROWD_ROAR_CHANCE) {
+                lines += CommentaryLine(
+                    time = time,
+                    text = CROWD_LINES.random(random)
+                        .replace("{opp}", session.opponent.name),
+                    goodForPlayer = null,
+                    big = false,
+                    action = FightAction.FLAVOUR
+                )
+            }
+            // v2 knockdown: a per-punch roll, not a health gate. Counters
+            // do not roll (the headless mirror rolls only on exchanges).
+            val kdChance = knockdownChance(
+                isBig, punchMult(oppAction), oppAttrs.power,
+                oppAttrs.killerInstinct, playerAttrs.chin, playerHealth,
+                playerTraitMult(player)
+            )
+            if (random.nextDouble() < kdChance) {
+                playerHealth -= KNOCKDOWN_FALL_DAMAGE
                 playerKnockdowns += 1
                 stats = stats.copy(playerKnockdowns = stats.playerKnockdowns + 1)
                 lines += CommentaryLine(
                     time = time,
-                    text = "You are DOWN! The referee starts the count — " +
-                        "you beat it, but you are hurt!",
+                    text = "Down you go! You hit the canvas hard!",
                     goodForPlayer = false,
-                    big = true
+                    big = true,
+                    action = FightAction.KNOCKDOWN
                 )
+                when (val count = runRefereeCount(
+                    lines, time, victimIsPlayer = true,
+                    victimAttrs = playerAttrs, healthAfterFall = playerHealth,
+                    extraKdsThisRound = playerKnockdowns - 1, random = random
+                )) {
+                    is CountOutcome.Beat -> {
+                        lastRiseAt = count.riseAt
+                        playerHealth = (playerHealth - KNOCKDOWN_RISE_DAMAGE)
+                            .coerceAtLeast(1)
+                        playerStamina =
+                            (playerStamina - KNOCKDOWN_RISE_STAMINA_COST)
+                                .coerceAtLeast(5)
+                        if (playerKnockdowns >= KNOCKDOWNS_FOR_TKO) {
+                            ended = true
+                            endReason = "tko"
+                            lines += CommentaryLine(
+                                time = time,
+                                text = "Three knockdowns in the round — " +
+                                    "the referee waves it off!",
+                                goodForPlayer = false,
+                                big = true,
+                                action = FightAction.TKO
+                            )
+                        } else if (playerHealth < CORNER_STOP_HEALTH) {
+                            // You beat the count but you are badly hurt:
+                            // the corner decides, never silently.
+                            if (cutmanLevel == StaffLevel.ELITE) {
+                                lines += CommentaryLine(
+                                    time = time,
+                                    text = "Your corner works fast — the " +
+                                        "cutman steadies you and the doctor " +
+                                        "waves you on.",
+                                    goodForPlayer = true,
+                                    big = false,
+                                    action = FightAction.FLAVOUR
+                                )
+                            } else if (random.nextDouble() < CORNER_STOP_CHANCE) {
+                                ended = true
+                                endReason = "tko"
+                                lines += CommentaryLine(
+                                    time = time,
+                                    text = "Your corner has seen enough — " +
+                                        "the towel comes in!",
+                                    goodForPlayer = false,
+                                    big = true,
+                                    action = FightAction.TKO
+                                )
+                            } else {
+                                lines += CommentaryLine(
+                                    time = time,
+                                    text = "Your corner patches you up and " +
+                                        "sends you back out — but the doctor " +
+                                        "is watching closely.",
+                                    goodForPlayer = true,
+                                    big = false,
+                                    action = FightAction.FLAVOUR
+                                )
+                            }
+                        }
+                        if (!ended &&
+                            random.nextDouble() < CROWD_ROAR_CHANCE
+                        ) {
+                            lines += CommentaryLine(
+                                time = time,
+                                text = CROWD_LINES.random(random)
+                                    .replace("{opp}", session.opponent.name),
+                                goodForPlayer = null,
+                                big = false,
+                                action = FightAction.FLAVOUR
+                            )
+                        }
+                    }
+                    CountOutcome.CountedOut -> {
+                        playerCountOut = true
+                        ended = true
+                        endReason = "knockout"
+                    }
+                }
             }
-            if (playerHealth <= 0) {
-                ended = true
-                endReason = "knockout"
-                lines += CommentaryLine(
-                    time = time,
-                    text = "You are OUT ON YOUR FEET! The referee steps in — " +
-                        "it is all over!",
-                    goodForPlayer = false,
-                    big = true
-                )
-            } else if (playerKnockdowns >= KNOCKDOWNS_FOR_TKO) {
-                ended = true
-                endReason = "tko"
-                lines += CommentaryLine(
-                    time = time,
-                    text = "Three knockdowns in the round — the referee waves it off!",
-                    goodForPlayer = false,
-                    big = true
-                )
-            } else if (cut && playerHealth < 30 && playerHealth > 0 &&
-                cutmanLevel != StaffLevel.ELITE && random.nextDouble() < 0.25
-            ) {
-                // The ringside doctor stops it on the cut. An Elite cutman
-                // keeps the bleeding under control, so this never happens.
-                ended = true
-                endReason = "tko"
-                lines += CommentaryLine(
-                    time = time,
-                    text = "The ringside doctor has seen enough of that cut — " +
-                        "the fight is stopped!",
-                    goodForPlayer = false,
-                    big = true
-                )
+            if (!ended) {
+                // v2: a big punch can open a cut over the eye — 3% now
+                // (was 15%), and only on a worn-down man.
+                if (isBig && !cut && playerHealth < CUT_HEALTH_GATE &&
+                    random.nextDouble() < CUT_CHANCE
+                ) {
+                    cut = true
+                    lines += CommentaryLine(
+                        time = time,
+                        text = "A cut has opened over your eye! The corner " +
+                            "will need to work on that between rounds.",
+                        goodForPlayer = false,
+                        big = true,
+                        action = FightAction.CUT
+                    )
+                }
+                // v2: a big punch on a hurt man can swell the eye shut.
+                if (isBig && !playerSwelling &&
+                    playerHealth < SWELLING_HEALTH_GATE &&
+                    random.nextDouble() < SWELLING_CHANCE
+                ) {
+                    playerSwelling = true
+                    lines += CommentaryLine(
+                        time = time,
+                        text = "Your eye is swelling shut — " +
+                            "the vision is going in it!",
+                        goodForPlayer = false,
+                        big = false,
+                        action = FightAction.HURT
+                    )
+                }
+                if (playerHealth <= 0) {
+                    ended = true
+                    endReason = "knockout"
+                    lines += CommentaryLine(
+                        time = time,
+                        text = "You are OUT ON YOUR FEET! The referee steps in — " +
+                            "it is all over!",
+                        goodForPlayer = false,
+                        big = true,
+                        action = FightAction.KNOCKOUT
+                    )
+                } else if (cut && playerHealth < DOCTOR_STOP_HEALTH &&
+                    cutmanLevel != StaffLevel.ELITE &&
+                    random.nextDouble() < DOCTOR_STOP_CHANCE
+                ) {
+                    // The ringside doctor stops it on the cut. An Elite cutman
+                    // keeps the bleeding under control, so this never happens.
+                    ended = true
+                    endReason = "tko"
+                    lines += CommentaryLine(
+                        time = time,
+                        text = "The ringside doctor has seen enough of that cut — " +
+                            "the fight is stopped!",
+                        goodForPlayer = false,
+                        big = true,
+                        action = FightAction.TKO
+                    )
+                }
             }
         } else {
+            val (oppMissText, oppMissAction) = MISS_LINES.random(random)
             lines += CommentaryLine(
                 time = time,
-                text = MISS_LINES.random(random)
-                    .replace("{opp}", session.opponent.name),
+                text = oppMissText.replace("{opp}", session.opponent.name),
                 goodForPlayer = true,
-                big = false
+                big = false,
+                action = oppMissAction
             )
             // Counter-punching works both ways: a missed punch can be
             // punished by the opponent too, and a counter-puncher's
@@ -548,7 +1139,8 @@ fun simulateRound(
                     text = OPP_COUNTER_LINES.random(random)
                         .replace("{opp}", session.opponent.name),
                     goodForPlayer = false,
-                    big = false
+                    big = false,
+                    action = FightAction.COUNTER
                 )
             }
         }
@@ -560,7 +1152,8 @@ fun simulateRound(
                 text = FLAVOUR_LINES.random(random)
                     .replace("{opp}", session.opponent.name),
                 goodForPlayer = null,
-                big = false
+                big = false,
+                action = FightAction.FLAVOUR
             )
         }
 
@@ -610,12 +1203,35 @@ fun simulateRound(
     if (roundWinner < 0) oppRoundsWon += 1
 
     // ---- Recovery between rounds ----
-    val staminaRegen = 8 + playerAttrs.recovery / 6
-    val healthRegen = playerAttrs.recovery / 8
-    playerStamina = (playerStamina + staminaRegen).coerceAtMost(100)
-    oppStamina = (oppStamina + 8 + oppAttrs.recovery / 6).coerceAtMost(100)
-    playerHealth = (playerHealth + healthRegen).coerceAtMost(100)
-    oppHealth = (oppHealth + oppAttrs.recovery / 8).coerceAtMost(100)
+    // v2: no recovery when the fight is over. A stopped man does not
+    // heal between rounds — and playRound decides the winner from the
+    // round result's health, so a health KO must still read <= 0
+    // here (before this guard, +recovery could lift a KO'd man above
+    // 0 and the stoppage would be mis-decided as a loss).
+    if (!ended) {
+        val staminaRegen = 8 + playerAttrs.recovery / 6
+        val healthRegen = playerAttrs.recovery / 8
+        playerStamina = (playerStamina + staminaRegen).coerceAtMost(100)
+        oppStamina = (oppStamina + 8 + oppAttrs.recovery / 6).coerceAtMost(100)
+        playerHealth = (playerHealth + healthRegen).coerceAtMost(100)
+        oppHealth = (oppHealth + oppAttrs.recovery / 8).coerceAtMost(100)
+    }
+
+    // v2: the bell ends the round. It is the last line, and it rings
+    // (sound + text) when revealed, like the opening bell.
+    if (!ended) {
+        lines += CommentaryLine(
+            time = "0:00",
+            text = if (round < session.totalRounds) {
+                "The bell ends round $round — back to the corners!"
+            } else {
+                "The final bell! The fight goes to the judges!"
+            },
+            goodForPlayer = null,
+            big = false,
+            action = FightAction.BELL
+        )
+    }
 
     val updated = session.copy(
         currentRound = round,
@@ -632,7 +1248,18 @@ fun simulateRound(
         judgeOpp = newJudgeOpp,
         stats = stats,
         bestPunch = bestPunch,
-        cut = cut
+        cut = cut,
+        oppCut = oppCut,
+        playerSwelling = playerSwelling,
+        oppSwelling = oppSwelling,
+        lastRiseAt = lastRiseAt,
+        countOut = countOut,
+        playerCountOut = playerCountOut,
+        oppStopped = oppStopped,
+        playerHurt50Shown = playerHurt50Shown,
+        playerHurt30Shown = playerHurt30Shown,
+        oppHurt50Shown = oppHurt50Shown,
+        oppHurt30Shown = oppHurt30Shown
     )
 
     val result = RoundResult(
@@ -755,7 +1382,18 @@ private fun buildOutcome(
         newRank = 0,
         followersChange = followersChange,
         judgeNames = judgeNames,
-        judgeScores = judgeScores
+        judgeScores = judgeScores,
+        // v2: the fight's real story, for the result screen and news.
+        playerKnockdowns = session.stats.playerKnockdowns,
+        oppKnockdowns = session.stats.oppKnockdowns,
+        playerCut = session.cut,
+        oppCut = session.oppCut,
+        playerSwelling = session.playerSwelling,
+        oppSwelling = session.oppSwelling,
+        countOut = session.countOut,
+        playerCountOut = session.playerCountOut,
+        oppStopped = session.oppStopped,
+        lastRiseAt = session.lastRiseAt
     )
 }
 

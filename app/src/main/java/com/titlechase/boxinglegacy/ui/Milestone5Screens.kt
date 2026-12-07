@@ -50,21 +50,17 @@ import com.titlechase.boxinglegacy.ui.theme.TextSecondary
  */
 
 @Composable
-private fun M5Column(onBack: () -> Unit, content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NavyBackground)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        content()
-        OutlinedButton(
-            onClick = onBack,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(text = "Back")
+private fun M5Column(
+    section: SectionId,
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ScreenScaffold(section = section, onBack = onBack) {
+        SectionHeader(section = section, title = title)
+        Spacer(modifier = Modifier.height(16.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            content()
         }
     }
 }
@@ -96,13 +92,7 @@ fun CompetitionsScreen(
     onBack: () -> Unit
 ) {
     val comp = career.competitions
-    M5Column(onBack = onBack) {
-        Text(
-            text = "Competitions",
-            color = TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+    M5Column(section = SectionId.COMPETITIONS, title = "Competitions", onBack = onBack) {
         Text(
             text = "The belts run all year. The Knockout Cup runs " +
                 "January to March, the Champions Tournament May to July, " +
@@ -164,13 +154,7 @@ fun DynastyScreen(
 ) {
     val score = legacyScore(career)
     val hof = score >= HALL_OF_FAME_THRESHOLD
-    M5Column(onBack = onBack) {
-        Text(
-            text = "Dynasty & Legacy",
-            color = TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+    M5Column(section = SectionId.DYNASTY, title = "Dynasty & Legacy", onBack = onBack) {
         InfoCard(
             "LEGACY SCORE",
             listOf(
@@ -186,7 +170,7 @@ fun DynastyScreen(
                     "${career.fighter.record.draws}",
                 "Belts held: ${career.competitions.beltsHeld.size}, " +
                     "defences: ${career.competitions.titleDefences}",
-                "Rivalries settled in the ring: " +
+                "Grudges closed in the ring: " +
                     "${career.rivalries.sumOf { it.fights }} fights"
             )
         )
@@ -249,13 +233,7 @@ fun SavesScreen(
     onDelete: (Int) -> Unit,
     onBack: () -> Unit
 ) {
-    M5Column(onBack = onBack) {
-        Text(
-            text = "Save / Load",
-            color = TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+    M5Column(section = SectionId.SAVES, title = "Save / Load", onBack = onBack) {
         Text(
             text = "Three save slots on the phone. Save before a big " +
                 "fight, load it back if the night goes wrong.",
@@ -346,13 +324,7 @@ fun AmateurScreen(
     val amateur = career.amateur
     val olympicsOpen = amateur.phaseActive && career.month == 8 &&
         career.year % 4 == 0
-    M5Column(onBack = onBack) {
-        Text(
-            text = "Amateur Career",
-            color = TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+    M5Column(section = SectionId.AMATEUR, title = "Amateur Career", onBack = onBack) {
         Text(
             text = "Every career starts as an amateur. Fight up to 5 " +
                 "bouts before turning pro — each bout trains one skill. " +
@@ -431,13 +403,7 @@ fun RingWalkScreen(
 ) {
     var music by remember { mutableStateOf(career.entranceMusic) }
     var style by remember { mutableStateOf(career.entranceStyle) }
-    M5Column(onBack = onBack) {
-        Text(
-            text = "Ring Walk",
-            color = TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+    M5Column(section = SectionId.RING_WALK, title = "Ring Walk", onBack = onBack) {
         Text(
             text = "How you walk to the ring matters. A showman with a " +
                 "big crowd behind him hits harder in round 1 — and a " +
@@ -486,13 +452,7 @@ fun StableScreen(
     onBack: () -> Unit
 ) {
     var message by remember { mutableStateOf<String?>(null) }
-    M5Column(onBack = onBack) {
-        Text(
-            text = "My Stable",
-            color = TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+    M5Column(section = SectionId.STABLE, title = "My Stable", onBack = onBack) {
         Text(
             text = "Sign up to 3 young fighters. They fight once a " +
                 "month and you take a cut of their purse when they win. " +
@@ -587,13 +547,7 @@ fun PromoterScreen(
     onLeave: () -> Unit,
     onBack: () -> Unit
 ) {
-    M5Column(onBack = onBack) {
-        Text(
-            text = "Promoter",
-            color = TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+    M5Column(section = SectionId.PROMOTER, title = "Promoter", onBack = onBack) {
         Text(
             text = "A promoter gets you the big fights and boosts your " +
                 "purse — and takes a cut of every purse. With a " +

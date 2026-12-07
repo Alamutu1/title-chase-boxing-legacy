@@ -3,6 +3,7 @@ package com.titlechase.boxinglegacy.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,9 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.titlechase.boxinglegacy.data.flagEmoji
 import com.titlechase.boxinglegacy.model.AttributeKey
 import com.titlechase.boxinglegacy.model.CareerState
 import com.titlechase.boxinglegacy.model.CornerChoice
@@ -39,6 +42,7 @@ import com.titlechase.boxinglegacy.model.FightSession
 import com.titlechase.boxinglegacy.model.FightStrategy
 import com.titlechase.boxinglegacy.model.Opponent
 import com.titlechase.boxinglegacy.model.StaffLevel
+import com.titlechase.boxinglegacy.model.Style
 import com.titlechase.boxinglegacy.model.WeighInChoice
 import com.titlechase.boxinglegacy.model.experienceLabel
 import com.titlechase.boxinglegacy.model.managerBadge
@@ -50,6 +54,9 @@ import com.titlechase.boxinglegacy.ui.theme.MenuButton
 import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
 import com.titlechase.boxinglegacy.ui.theme.NavySurfaceLight
+import com.titlechase.boxinglegacy.ui.theme.ScreenScaffold
+import com.titlechase.boxinglegacy.ui.theme.SectionHeader
+import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.SectionTitle
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
 import com.titlechase.boxinglegacy.ui.theme.TextSecondary
@@ -111,20 +118,10 @@ fun ArrangeFightScreen(
     onBack: () -> Unit
 ) {
     val rounds = roundsForRank(career.rank)
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NavyBackground)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
-        Text(
-            text = "ARRANGE FIGHT",
-            color = Gold,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+    ScreenScaffold(section = SectionId.FIGHT, onBack = onBack) {
+        SectionHeader(section = SectionId.FIGHT, title = "Arrange Fight")
+
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "Next fight date: ${monthName(career.month)} ${career.year}",
             color = TextPrimary,
@@ -262,10 +259,6 @@ fun ArrangeFightScreen(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text(text = "Back to dashboard", color = Gold, fontSize = 14.sp)
-        }
     }
 }
 
@@ -281,65 +274,128 @@ fun WeighInScreen(
 ) {
     val opponent = session.opponent
     var selected by remember { mutableStateOf<WeighInChoice?>(null) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NavyBackground)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
+    // The fixed BACK button cancels the fight: leaving the weigh-in
+    // means the fight is off, the same as the Cancel button below.
+    ScreenScaffold(section = SectionId.FIGHT, onBack = onCancel) {
+        SectionHeader(section = SectionId.FIGHT, title = "The Weigh-In")
+
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "THE WEIGH-IN",
-            color = Gold,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Gym back room, a scale and a handful of onlookers.",
+            text = "A small room off the gym. One scale, a few " +
+                "onlookers, and the whole division watching.",
             color = TextSecondary,
             fontSize = 14.sp
         )
         Spacer(modifier = Modifier.height(16.dp))
-        Card(
+        // The two men, side by side: you in gold, him in red.
+        val yourCampLine = if (career.campDoneThisMonth) {
+            "Camp went well"
+        } else {
+            "No camp this month"
+        }
+        val oppCampLine = when {
+            opponent.rating >= 85 -> "Arrived in top shape"
+            opponent.rating >= 70 -> "Looked fit at the scales"
+            else -> "Looked ordinary at the scales"
+        }
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = NavySurface)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "${career.fighter.name} — ${career.fighter.weightLbs} lbs",
-                    color = TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Camp: Solid",
-                    color = TextSecondary,
-                    fontSize = 13.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "${opponent.name} — ${opponent.weightLbs} lbs",
-                    color = TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Camp: Solid",
-                    color = TextSecondary,
-                    fontSize = 13.sp
-                )
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = NavySurface)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(Gold, RoundedCornerShape(2.dp))
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "YOU",
+                        color = Gold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = career.fighter.name,
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${career.fighter.weightLbs} lbs",
+                        color = TextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = yourCampLine,
+                        color = Color(0xFF66BB6A),
+                        fontSize = 13.sp
+                    )
+                }
+            }
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = NavySurface)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(
+                                Color(0xFFFF5252),
+                                RoundedCornerShape(2.dp)
+                            )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "HIM",
+                        color = Color(0xFFFF5252),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${flagEmoji(opponent.countryCode)} " +
+                            opponent.name,
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${opponent.weightLbs} lbs",
+                        color = TextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = oppCampLine,
+                        color = Color(0xFF66BB6A),
+                        fontSize = 13.sp
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
         SectionTitle(text = "Bad Blood", modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(8.dp))
+        val heatWord = when {
+            session.badBlood < 25 -> "Cordial"
+            session.badBlood < 50 -> "Warming up"
+            session.badBlood < 75 -> "Heated"
+            else -> "Boiling"
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(text = "Bad Blood", color = Color(0xFFE53935), fontSize = 13.sp)
-            Text(text = "Cordial", color = Color(0xFF4CAF50), fontSize = 13.sp)
+            Text(text = heatWord, color = Color(0xFF4CAF50), fontSize = 13.sp)
         }
         LinearProgressIndicator(
             progress = { (session.badBlood.coerceIn(0, 100)) / 100f },
@@ -356,18 +412,67 @@ fun WeighInScreen(
             fontSize = 13.sp
         )
         Spacer(modifier = Modifier.height(16.dp))
+        // The room, in a few short lines — all fresh, all from real state.
         val weightDiff = career.fighter.weightLbs - opponent.weightLbs
         val weightLine = when {
             weightDiff > 5 -> "You outweigh him by $weightDiff lbs and look the stronger man."
             weightDiff < -5 -> "He outweighs you by ${-weightDiff} lbs — you will need your speed tonight."
             else -> "The two of you are near identical on the scales."
         }
-        Text(
-            text = "The two men step onto the scale in front of the small crowd. $weightLine " +
-                "Your trainer watches every move ${opponent.name} makes.",
-            color = TextPrimary,
-            fontSize = 14.sp
-        )
+        val tensionLine = when {
+            session.badBlood < 25 -> "The air between you is easy. For now, anyway."
+            session.badBlood < 50 -> "Polite nods, but neither man looks away first."
+            session.badBlood < 75 -> "You can feel the heat from across the room."
+            else -> "One wrong word and this room goes up."
+        }
+        val youLine = when {
+            career.condition >= 80 -> "You step up light on your feet, shoulders loose, eyes forward."
+            career.condition >= 50 -> "You step up steady, breathing slow, ready for the noise."
+            else -> "You step up tired, and you know he can see it."
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NavySurface)
+        ) {
+            Row(modifier = Modifier.padding(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(96.dp)
+                        .background(Gold, RoundedCornerShape(2.dp))
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = tensionLine,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontStyle = FontStyle.Italic
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = youLine,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontStyle = FontStyle.Italic
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "He holds your stare a beat too long.",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontStyle = FontStyle.Italic
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = weightLine,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontStyle = FontStyle.Italic
+                    )
+                }
+            }
+        }
         if (difficulty == Difficulty.HARD) {
             Spacer(modifier = Modifier.height(12.dp))
             Text(
@@ -384,6 +489,7 @@ fun WeighInScreen(
         for (choice in WeighInChoice.entries) {
             val isSelected = selected == choice
             Card(
+                onClick = { selected = choice },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
@@ -398,22 +504,57 @@ fun WeighInScreen(
                     containerColor = if (isSelected) NavySurfaceLight else NavySurface
                 )
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    TextButton(onClick = { selected = choice }) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Small coloured glyph tile — the colour marks the
+                    // mood, the card stays navy (not a full coloured
+                    // button).
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                weighInGlyphColor(choice),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .padding(10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = weighInGlyph(choice),
+                            fontSize = 20.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = choice.displayName,
                             color = TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        Text(
+                            text = choice.description,
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
                     }
-                    Text(
-                        text = choice.description,
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
-                    )
+                    if (isSelected) {
+                        Text(
+                            text = "✓",
+                            color = Gold,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
+                Text(
+                    text = weighInEffectTag(choice),
+                    color = Gold,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 12.dp, bottom = 10.dp)
+                )
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -439,6 +580,39 @@ fun WeighInScreen(
     }
 }
 
+/** Glyph, tile colour and effect tag for one weigh-in choice. */
+private fun weighInGlyph(choice: WeighInChoice): String = when (choice) {
+    WeighInChoice.STAY_COMPOSED -> "🧊"
+    WeighInChoice.STARE_DOWN -> "😠"
+    WeighInChoice.TRASH_TALK -> "🗣️"
+    WeighInChoice.SHOVE -> "🤜"
+}
+
+private fun weighInGlyphColor(choice: WeighInChoice): Color = when (choice) {
+    WeighInChoice.STAY_COMPOSED -> Color(0xFF4FC3F7)
+    WeighInChoice.STARE_DOWN -> Color(0xFFFF8A3D)
+    WeighInChoice.TRASH_TALK -> Color(0xFFAB47BC)
+    WeighInChoice.SHOVE -> Color(0xFFFF5252)
+}
+
+/** What picking this choice does, in one short line. */
+private fun weighInEffectTag(choice: WeighInChoice): String {
+    if (choice.badBloodDelta == 0 && choice.playerAggression == 0 &&
+        choice.oppAggression == 0
+    ) {
+        return "No change — both men walk in as they are"
+    }
+    val signed = { v: Int -> if (v > 0) "+$v" else "$v" }
+    val parts = mutableListOf("Heat +${choice.badBloodDelta}")
+    if (choice.playerAggression != 0) {
+        parts += "You ${signed(choice.playerAggression)} aggression"
+    }
+    if (choice.oppAggression != 0) {
+        parts += "Him ${signed(choice.oppAggression)} aggression"
+    }
+    return parts.joinToString(" · ")
+}
+
 /** Coach's advice for the round, built from the opponent's weakest attribute. */
 fun coachAdvice(opponent: Opponent): String {
     val weakest = opponent.attributes.toList().minByOrNull { it.second }
@@ -456,11 +630,12 @@ fun coachAdvice(opponent: Opponent): String {
         AttributeKey.POWER -> "He does not hit hard ($weakValue power). Walk him " +
             "down — you can take what he has."
         else -> "His $weakName is his weakness ($weakValue). " +
-            "Stay disciplined, touch gloves and fight!"
+            "Stay disciplined, stick to the plan, and make him work " +
+            "for every inch."
     }
 }
 
-/** Trainer's corner line, shaped by the trainer's personality. */
+/** Corner line, shaped by the trainer's personality. */
 fun trainerCornerLine(personality: String, session: FightSession): String {
     val losing = session.playerHealth < session.oppHealth
     return when (personality) {
@@ -520,37 +695,80 @@ fun StrategyScreen(
     val opponent = session.opponent
     val round = session.currentRound + 1
     var showStats by remember { mutableStateOf(false) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NavyBackground)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
-        Text(
-            text = "ROUND $round OF ${session.totalRounds} STRATEGY",
-            color = Gold,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
+    var showGuide by remember { mutableStateOf(false) }
+    ScreenScaffold(section = SectionId.FIGHT, onBack = onBack) {
+        SectionHeader(
+            section = SectionId.FIGHT,
+            title = "Round $round of ${session.totalRounds} Strategy"
         )
-        Spacer(modifier = Modifier.height(12.dp))
+
+        Spacer(modifier = Modifier.height(16.dp))
+        // From your corner: the trainer's word, the weak spot, how
+        // his style plays, and the rally line — all fresh, all real.
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = NavySurface)
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = "Coach's Corner",
-                    color = Gold,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
+            Row(modifier = Modifier.padding(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(120.dp)
+                        .background(Gold, RoundedCornerShape(2.dp))
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = coachAdvice(opponent),
-                    color = TextPrimary,
-                    fontSize = 14.sp
-                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "🔔 FROM YOUR CORNER — " +
+                            career.trainerName.uppercase(),
+                        color = Gold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "\"${career.trainer?.quote ?: "Hands up, " +
+                            "eyes open. Fight your fight."}\"",
+                        color = Color(0xFF66BB6A),
+                        fontSize = 14.sp,
+                        fontStyle = FontStyle.Italic
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = coachAdvice(opponent),
+                        color = TextPrimary,
+                        fontSize = 14.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = coachStyleLine(opponent.style),
+                        color = TextPrimary,
+                        fontSize = 14.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "The bell is yours. Go and take the round.",
+                        color = Gold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "YOU — Health ${session.playerHealth}% · " +
+                            "Gas ${session.playerStamina}%",
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "HIM — Health ${session.oppHealth}% · " +
+                            "Gas ${session.oppStamina}%",
+                        color = Color(0xFFFF8A65),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
@@ -562,6 +780,19 @@ fun StrategyScreen(
         Spacer(modifier = Modifier.height(8.dp))
         HealthBar(label = "${opponent.name} Stamina", value = session.oppStamina)
         Spacer(modifier = Modifier.height(16.dp))
+        // The two camps, side by side — yours gold, his red.
+        val yourCampFocus = career.trainer?.specialty?.displayName
+            ?: "General"
+        val yourCampQuality = if (career.campDoneThisMonth) {
+            "Sharp — camp done this month"
+        } else {
+            "No camp this month — running on natural ability"
+        }
+        val oppCampQuality = when {
+            opponent.rating >= 85 -> "Sharp"
+            opponent.rating >= 70 -> "Solid"
+            else -> "Ordinary"
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -570,36 +801,70 @@ fun StrategyScreen(
                 modifier = Modifier.weight(1f),
                 colors = CardDefaults.cardColors(containerColor = NavySurface)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "Your Camp",
-                        color = Gold,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
+                Row(modifier = Modifier.padding(12.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(64.dp)
+                            .background(Gold, RoundedCornerShape(2.dp))
                     )
-                    Text(
-                        text = "Training Camp — Solid",
-                        color = TextPrimary,
-                        fontSize = 13.sp
-                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "🏋️ YOUR CAMP",
+                            color = Gold,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "$yourCampFocus focus — " +
+                                "+${career.trainer?.tier?.campBonus ?: 0} " +
+                                "from ${career.trainerName}",
+                            color = TextPrimary,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = yourCampQuality,
+                            color = Color(0xFF66BB6A),
+                            fontSize = 13.sp
+                        )
+                    }
                 }
             }
             Card(
                 modifier = Modifier.weight(1f),
                 colors = CardDefaults.cardColors(containerColor = NavySurface)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "Opponent Camp",
-                        color = Gold,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
+                Row(modifier = Modifier.padding(12.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(64.dp)
+                            .background(
+                                Color(0xFFFF5252),
+                                RoundedCornerShape(2.dp)
+                            )
                     )
-                    Text(
-                        text = "${opponent.style.displayName} Camp — Solid",
-                        color = TextPrimary,
-                        fontSize = 13.sp
-                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "🏋️ HIS CAMP",
+                            color = Color(0xFFFF5252),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${campNameForStyle(opponent.style)} — " +
+                                oppCampQuality,
+                            color = TextPrimary,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = "Rating ${opponent.rating}",
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
             }
         }
@@ -643,33 +908,164 @@ fun StrategyScreen(
         Spacer(modifier = Modifier.height(8.dp))
         for (strategy in FightStrategy.entries) {
             Card(
+                onClick = { onStrategy(strategy) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp),
                 colors = CardDefaults.cardColors(containerColor = NavySurface)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    TextButton(onClick = { onStrategy(strategy) }) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                NavySurfaceLight,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .padding(10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = strategyGlyph(strategy),
+                            fontSize = 20.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = strategy.displayName,
                             color = TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        Text(
+                            text = strategy.description,
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            for ((chipText, chipColor) in
+                                strategyChips(strategy)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(
+                                            NavySurfaceLight,
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .padding(
+                                            horizontal = 8.dp,
+                                            vertical = 3.dp
+                                        )
+                                ) {
+                                    Text(
+                                        text = chipText,
+                                        color = chipColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Card(
+            onClick = { showGuide = !showGuide },
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = NavySurface)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = if (showGuide) {
+                        "▼ How each plan plays"
+                    } else {
+                        "▶ How each plan plays"
+                    },
+                    color = Gold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (showGuide) {
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = strategy.description,
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
+                        text = "Power, accuracy and defence shift your " +
+                            "punches for the round. Gas is what the plan " +
+                            "costs you in stamina — spend it when the " +
+                            "moment is right, not every round. Body " +
+                            "Attack is different: it drains his gas " +
+                            "instead of yours, and it pays off late, " +
+                            "when his legs go.",
+                        color = TextPrimary,
+                        fontSize = 14.sp
                     )
                 }
             }
         }
-        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text(text = "Back", color = Gold, fontSize = 14.sp)
-        }
     }
+}
+
+/** How to play against one style, in one line. */
+private fun coachStyleLine(style: Style): String = when (style) {
+    Style.SLUGGER -> "He comes straight at you — meet him with the " +
+        "jab and make him pay for every step."
+    Style.OUT_BOXER -> "He wants distance. Cut the ring off and drag " +
+        "him into a fight."
+    Style.COUNTER_PUNCHER -> "He waits for your mistakes. Feint, do " +
+        "not reach, and make him lead."
+    Style.BOXER_PUNCHER -> "He can do it all — stay patient and take " +
+        "what he gives you."
+}
+
+/** What the opponent's camp is called, from his style. */
+private fun campNameForStyle(style: Style): String = when (style) {
+    Style.SLUGGER -> "Pressure Camp"
+    Style.OUT_BOXER -> "Distance Camp"
+    Style.COUNTER_PUNCHER -> "Waiting Camp"
+    Style.BOXER_PUNCHER -> "Mixed Camp"
+}
+
+/** Glyph for one strategy row. */
+private fun strategyGlyph(strategy: FightStrategy): String = when (strategy) {
+    FightStrategy.NATURAL -> "⚖️"
+    FightStrategy.ALL_OUT_KO -> "💥"
+    FightStrategy.JAB_AND_MOVE -> "🥊"
+    FightStrategy.GO_FOR_KO -> "🔥"
+    FightStrategy.INSIDE_DEF -> "🤝"
+    FightStrategy.INSIDE_OFF -> "💪"
+    FightStrategy.OUTSIDE_DEF -> "🏃"
+    FightStrategy.OUTSIDE_OFF -> "⚡"
+    FightStrategy.COVER_UP -> "🛡️"
+    FightStrategy.BODY_ATTACK -> "🎯"
+}
+
+/** Effect chips for one strategy: the mods, signed and coloured. */
+private fun strategyChips(strategy: FightStrategy): List<Pair<String, Color>> {
+    val signed = { v: Int -> if (v > 0) "+$v" else "$v" }
+    val green = Color(0xFF66BB6A)
+    val red = Color(0xFFFF5252)
+    val chips = mutableListOf<Pair<String, Color>>()
+    if (strategy.powerMod != 0) {
+        chips += "Power ${signed(strategy.powerMod)}" to
+            if (strategy.powerMod > 0) green else red
+    }
+    if (strategy.accuracyMod != 0) {
+        chips += "Accuracy ${signed(strategy.accuracyMod)}" to
+            if (strategy.accuracyMod > 0) green else red
+    }
+    if (strategy.defenceMod != 0) {
+        chips += "Defence ${signed(strategy.defenceMod)}" to
+            if (strategy.defenceMod > 0) green else red
+    }
+    chips += "Gas −${strategy.staminaCost}" to Color(0xFFFF8A3D)
+    return chips
 }
 
 /** Corner break between rounds: the cutman's three choices. */
@@ -680,10 +1076,13 @@ fun CornerScreen(
     onCorner: (CornerChoice) -> Unit
 ) {
     val round = session.currentRound
+    // No Back here: this is the one-minute break between rounds of a
+    // live fight — there is nowhere to go back to. The screen still
+    // wears the Fight section's red-tinted background.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavyBackground)
+            .background(SectionId.FIGHT.background)
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {

@@ -1,9 +1,12 @@
 package com.titlechase.boxinglegacy.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +21,11 @@ import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.ImpromptuChoice
 import com.titlechase.boxinglegacy.model.ImpromptuScenario
 import com.titlechase.boxinglegacy.model.PressChoice
+import com.titlechase.boxinglegacy.ui.theme.Gold
+import com.titlechase.boxinglegacy.ui.theme.SectionHeader
+import com.titlechase.boxinglegacy.ui.theme.SectionId
+import com.titlechase.boxinglegacy.ui.theme.TextPrimary
+import com.titlechase.boxinglegacy.ui.theme.TextSecondary
 
 /**
  * Milestone 4: media screens.
@@ -32,24 +40,25 @@ fun ImpromptuInterviewScreen(
     scenario: ImpromptuScenario,
     onAnswer: (ImpromptuChoice) -> Unit
 ) {
+    // No Back here: the interview must be answered to move on. The
+    // screen still wears the News section's colours.
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(SectionId.NEWS.background)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "A reporter catches you",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+        SectionHeader(section = SectionId.NEWS, title = "A Reporter Catches You")
         Text(
             text = scenario.moment.displayName,
+            color = TextSecondary,
             fontSize = 14.sp
         )
         Text(
             text = scenario.question,
+            color = TextPrimary,
             fontSize = 18.sp
         )
         for (choice in scenario.choices) {
@@ -58,9 +67,14 @@ fun ImpromptuInterviewScreen(
                 onClick = { onAnswer(choice) }
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
-                    Text(text = choice.text, fontSize = 15.sp)
+                    Text(
+                        text = choice.text,
+                        color = TextPrimary,
+                        fontSize = 15.sp
+                    )
                     Text(
                         text = choice.consequence,
+                        color = Gold,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -80,30 +94,41 @@ fun PressConferenceScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(SectionId.FIGHT.background)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "Press Conference",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+        SectionHeader(section = SectionId.FIGHT, title = "Press Conference")
         Text(
             text = "You and $opponentName face the press before the big " +
                 "fight. Hype grows the purse: every 10 hype adds 5% to " +
                 "your purse.",
+            color = TextSecondary,
             fontSize = 14.sp
         )
-        Text(text = "Hype: $currentHype / 100", fontSize = 18.sp)
+        Text(
+            text = "Hype: $currentHype / 100",
+            color = Gold,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
         for (choice in PressChoice.entries) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onChoice(choice) }
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
-                    Text(text = choice.displayName, fontWeight = FontWeight.Bold)
-                    Text(text = choice.description, fontSize = 13.sp)
+                    Text(
+                        text = choice.displayName,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = choice.description,
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
                     Text(
                         text = "Hype +${choice.hypeDelta} · " +
                             if (choice.bloodDelta > 0) {
@@ -114,6 +139,7 @@ fun PressConferenceScreen(
                                 ""
                             } +
                             "+${choice.followersDelta} fans",
+                        color = Gold,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )

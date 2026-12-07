@@ -15,5 +15,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- v2: sharing a save file from Settings. The exported JSON
+             lives in the cache dir; only the FileProvider may hand
+             another app its content URI. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.titlechase.boxinglegacy.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

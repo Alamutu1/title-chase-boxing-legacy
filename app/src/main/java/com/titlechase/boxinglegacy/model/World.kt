@@ -34,7 +34,8 @@ data class RosterFighter(
 enum class NewsKind {
     RESULT,
     TITLE,
-    GENERAL
+    GENERAL,
+    MONEY
 }
 
 data class NewsItem(

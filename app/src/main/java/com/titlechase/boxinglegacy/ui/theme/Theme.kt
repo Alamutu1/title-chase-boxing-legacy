@@ -1,14 +1,22 @@
 package com.titlechase.boxinglegacy.ui.theme
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -18,14 +26,22 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.titlechase.boxinglegacy.R
 
 val NavyBackground = Color(0xFF0A1B33)
 val NavySurface = Color(0xFF12294D)
@@ -48,11 +64,61 @@ private val TitleChaseColors = darkColorScheme(
     onSurfaceVariant = TextSecondary
 )
 
+/**
+ * Fonts: Oswald for headings, buttons and big numbers; the Android
+ * system sans (Roboto) for body text. Oswald is a condensed bold
+ * sports-poster face (Google Fonts, open OFL licence) — our own free
+ * font, not theirs. Only two weights are bundled, both subset to
+ * Latin + punctuation, so the pair costs ~46 KB in the APK.
+ */
+val OswaldFamily = FontFamily(
+    Font(R.font.oswald_semibold, FontWeight.SemiBold),
+    Font(R.font.oswald_bold, FontWeight.Bold)
+)
+
+/** Headings, titles and labels in Oswald; body text stays system sans. */
+private val TitleChaseTypography = run {
+    val base = Typography()
+    fun TextStyle.oswald(weight: FontWeight) =
+        copy(fontFamily = OswaldFamily, fontWeight = weight)
+    base.copy(
+        displayLarge = base.displayLarge.oswald(FontWeight.Bold),
+        displayMedium = base.displayMedium.oswald(FontWeight.Bold),
+        displaySmall = base.displaySmall.oswald(FontWeight.Bold),
+        headlineLarge = base.headlineLarge.oswald(FontWeight.Bold),
+        headlineMedium = base.headlineMedium.oswald(FontWeight.Bold),
+        headlineSmall = base.headlineSmall.oswald(FontWeight.Bold),
+        titleLarge = base.titleLarge.oswald(FontWeight.Bold),
+        titleMedium = base.titleMedium.oswald(FontWeight.SemiBold),
+        titleSmall = base.titleSmall.oswald(FontWeight.SemiBold),
+        labelLarge = base.labelLarge.oswald(FontWeight.Bold),
+        labelMedium = base.labelMedium.oswald(FontWeight.SemiBold),
+        labelSmall = base.labelSmall.oswald(FontWeight.SemiBold)
+    )
+}
+
+/**
+ * The big gold title style: Oswald Bold with a slight shadow, in
+ * the condensed bold sports-poster style. Colour and shadow are
+ * styling, not the font — the font itself is ours.
+ */
+fun titleTextStyle(size: TextUnit): TextStyle = TextStyle(
+    fontFamily = OswaldFamily,
+    fontWeight = FontWeight.Bold,
+    fontSize = size,
+    color = Gold,
+    shadow = Shadow(
+        color = Color.Black,
+        offset = Offset(2f, 3f),
+        blurRadius = 4f
+    )
+)
+
 @Composable
 fun TitleChaseTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = TitleChaseColors,
-        typography = MaterialTheme.typography,
+        typography = TitleChaseTypography,
         content = content
     )
 }
@@ -116,12 +182,25 @@ fun AttributeBar(label: String, value: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+fun StatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    glyph: String = "",
+    valueColor: Color = TextPrimary
+) {
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = NavySurface)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
+            if (glyph.isNotEmpty()) {
+                Text(
+                    text = glyph,
+                    fontSize = 18.sp
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+            }
             Text(
                 text = label,
                 color = TextSecondary,
@@ -130,23 +209,371 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = value,
-                color = TextPrimary,
+                color = valueColor,
                 fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = OswaldFamily
+            )
+        }
+    }
+}
+
+/**
+ * Compact attribute cell for the dashboard's two-column attributes
+ * panel: label and value on top, a thin bar below. Bar colour by
+ * value tier, so the panel reads at a glance: sky for elite (90+),
+ * green for strong (70+), gold for average (50+), orange below that.
+ */
+@Composable
+fun AttributeBarCompact(label: String, value: Int, modifier: Modifier = Modifier) {
+    val clamped = value.coerceIn(0, 100)
+    val barColor = when {
+        clamped >= 90 -> Color(0xFF4FC3F7)
+        clamped >= 70 -> Color(0xFF2ECC71)
+        clamped >= 50 -> Gold
+        else -> Color(0xFFFF8A3D)
+    }
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label.uppercase(),
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = clamped.toString(),
+                color = TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = OswaldFamily
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = { clamped / 100f },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = barColor,
+            trackColor = NavySurfaceLight
+        )
+    }
+}
+
+/** Short money for tiles and cards: $500, $6K, $23K, $1.2M. */
+fun compactMoney(amount: Long): String {
+    val abs = kotlin.math.abs(amount)
+    return when {
+        abs >= 1_000_000 -> "$${"%.1f".format(amount / 1_000_000.0)}M"
+        abs >= 1_000 -> "$${amount / 1_000}K"
+        else -> "$$amount"
+    }
+}
+
+@Composable
+fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Gold
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        fontFamily = OswaldFamily
+    )
+}
+
+/**
+ * Per-section visual identity. Every major section of the game has its
+ * own accent colour, its own dark-tinted background, its own glyph badge
+ * and tagline, and its own header treatment — so tapping Training feels
+ * like a different place from tapping Finance. One shared dark base keeps
+ * it one game; all accents are light enough for white text on the dark
+ * backgrounds, and all onAccent colours are checked against their accent.
+ */
+enum class HeaderStyle { BANNER, STRIP, PLATE }
+
+enum class SectionId(
+    val accent: Color,
+    val onAccent: Color,
+    val background: Color,
+    val glyph: String,
+    val tagline: String,
+    val headerStyle: HeaderStyle
+) {
+    DASHBOARD(
+        Gold, Color.Black, NavyBackground, "TC",
+        "Your career. Your chase.", HeaderStyle.BANNER
+    ),
+    TRAINING(
+        Color(0xFFFF8A3D), Color.Black, Color(0xFF1D130B), "TR",
+        "Sweat now, shine later.", HeaderStyle.BANNER
+    ),
+    FIGHT(
+        Color(0xFFFF5252), Color.White, Color(0xFF220E12), "VS",
+        "Twelve rounds. One winner.", HeaderStyle.BANNER
+    ),
+    RANKINGS(
+        Color(0xFF4FC3F7), Color.Black, Color(0xFF0B1622), "#1",
+        "500 fighters. One champion.", HeaderStyle.STRIP
+    ),
+    FINANCE(
+        Color(0xFF2ECC71), Color.Black, Color(0xFF0B1F16), "$",
+        "Every dollar has a job.", HeaderStyle.PLATE
+    ),
+    NEWS(
+        Color(0xFFEC407A), Color.White, Color(0xFF1F0E18), "NW",
+        "The boxing world never sleeps.", HeaderStyle.STRIP
+    ),
+    COMPETITIONS(
+        Color(0xFFAB47BC), Color.White, Color(0xFF180F22), "CP",
+        "Belts, cups and glory.", HeaderStyle.BANNER
+    ),
+    DYNASTY(
+        Color(0xFFCFD8DC), Color.Black, Color(0xFF14181D), "LG",
+        "Legends never retire. They pass it on.", HeaderStyle.PLATE
+    ),
+    SAVES(
+        Color(0xFF26A69A), Color.Black, Color(0xFF0B1B19), "SV",
+        "Your career, safe and sound.", HeaderStyle.STRIP
+    ),
+    AMATEUR(
+        Color(0xFF9CCC65), Color.Black, Color(0xFF141B0B), "AM",
+        "From the gym to the Games.", HeaderStyle.BANNER
+    ),
+    STABLE(
+        Color(0xFFBCAAA4), Color.Black, Color(0xFF1A130F), "ST",
+        "Your fighters, your stable.", HeaderStyle.PLATE
+    ),
+    PROMOTER(
+        Color(0xFF00E5FF), Color.Black, Color(0xFF0A1A20), "PR",
+        "Big fights. Bigger purses.", HeaderStyle.BANNER
+    ),
+    RING_WALK(
+        Color(0xFFF48FB1), Color.Black, Color(0xFF1F1017), "RW",
+        "Make them remember the walk.", HeaderStyle.STRIP
+    ),
+    FEED(
+        Color(0xFF5C6BC0), Color.White, Color(0xFF101A33), "FD",
+        "The fight world talks back.", HeaderStyle.BANNER
+    ),
+    POSTERS(
+        Color(0xFFFF7043), Color.Black, Color(0xFF22100B), "PT",
+        "Every big night, framed in gold.", HeaderStyle.BANNER
+    ),
+    TIMELINE(
+        Color(0xFF7E57C2), Color.White, Color(0xFF160F24), "TL",
+        "Every step of the chase, in order.", HeaderStyle.STRIP
+    ),
+    GOALS(
+        Color(0xFF43A047), Color.Black, Color(0xFF0B1A0E), "GL",
+        "Chase them down, one by one.", HeaderStyle.PLATE
+    ),
+    CREATION(
+        Gold, Color.Black, NavyBackground, "BX",
+        "Every legend starts with a single fight.", HeaderStyle.BANNER
+    )
+}
+
+/** The section banner: glyph badge + title + tagline, in the section's own style. */
+@Composable
+fun SectionHeader(section: SectionId, title: String, modifier: Modifier = Modifier) {
+    when (section.headerStyle) {
+        HeaderStyle.BANNER -> Column(modifier = modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(section.accent.copy(alpha = 0.16f))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(section.accent, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = section.glyph,
+                        color = section.onAccent,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = title,
+                        color = section.accent,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = OswaldFamily
+                    )
+                    Text(
+                        text = section.tagline,
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(section.accent)
+            )
+        }
+        HeaderStyle.STRIP -> Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(6.dp)
+                    .height(56.dp)
+                    .background(section.accent, RoundedCornerShape(3.dp))
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = title,
+                    color = section.accent,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = OswaldFamily
+                )
+                Text(
+                    text = section.tagline,
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            }
+        }
+        HeaderStyle.PLATE -> Column(modifier = modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .background(
+                        section.accent.copy(alpha = 0.14f),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = section.accent,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = OswaldFamily
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = section.tagline,
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+        }
+    }
+}
+
+/**
+ * Standing UX rule: the BACK button is FIXED at the bottom of every
+ * screen, outside the scroll area, so the player can tap it at any
+ * time without scrolling to the end. Screens put their scrollable
+ * content in [content] and never add their own scrolling Back button.
+ * The button is gold on every screen, matching the game's Back style.
+ */
+@Composable
+fun ScreenScaffold(
+    section: SectionId,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    backText: String = "← BACK",
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(section.background)
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            content = content
+        )
+        Button(
+            onClick = onBack,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Gold,
+                contentColor = Color.Black
+            ),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text(
+                text = backText,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
         }
     }
 }
 
+/** A primary button in the section's own colour. */
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
+fun SectionButton(
+    section: SectionId,
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Button(
+        onClick = onClick,
         modifier = modifier,
-        color = Gold,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Bold
-    )
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = section.accent,
+            contentColor = section.onAccent,
+            disabledContainerColor = section.accent.copy(alpha = 0.4f),
+            disabledContentColor = section.onAccent
+        ),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            text = text,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+/** A card with the section's colour as its border. */
+@Composable
+fun SectionCard(
+    section: SectionId,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, section.accent.copy(alpha = 0.55f)),
+        colors = CardDefaults.cardColors(containerColor = NavySurface),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), content = content)
+    }
 }
 
 @Composable
@@ -154,7 +581,10 @@ fun MenuButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = NavySurface
+    containerColor: Color = NavySurface,
+    accent: Color? = null,
+    glyph: String? = null,
+    glyphColor: Color = Color.Black
 ) {
     Button(
         onClick = onClick,
@@ -165,10 +595,33 @@ fun MenuButton(
         ),
         shape = RoundedCornerShape(8.dp)
     ) {
-        Text(
-            text = label,
-            fontWeight = FontWeight.Bold
-        )
+        if (glyph != null && accent != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(accent, RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = glyph,
+                        color = glyphColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = label,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        } else {
+            Text(
+                text = label,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 

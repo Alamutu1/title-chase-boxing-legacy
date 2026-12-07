@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,40 +29,44 @@ import com.titlechase.boxinglegacy.model.CampLength
 import com.titlechase.boxinglegacy.model.CampResult
 import com.titlechase.boxinglegacy.model.CareerState
 import com.titlechase.boxinglegacy.model.Style
+import com.titlechase.boxinglegacy.ui.theme.Gold
+import com.titlechase.boxinglegacy.ui.theme.ScreenScaffold
+import com.titlechase.boxinglegacy.ui.theme.SectionHeader
+import com.titlechase.boxinglegacy.ui.theme.SectionId
+import com.titlechase.boxinglegacy.ui.theme.TextPrimary
+import com.titlechase.boxinglegacy.ui.theme.TextSecondary
 
 /**
  * Milestone 4: the training camp screen. One camp per month: pick a focus,
  * a length, and a sparring partner who mimics the next opponent. The diary
  * shows what happened in camp, including the trainer's advice.
+ *
+ * Milestone 6 (v2): before the camp runs, the player gets a drill step —
+ * a quick timing drill, or skip for the standard bonus. The drill score
+ * travels through [onRunCamp] as the fourth argument (null = skipped).
  */
 @Composable
 fun TrainingCampScreen(
     career: CareerState,
     opponentStyle: Style?,
-    onRunCamp: (CampFocus, CampLength, Style?) -> CampResult?,
+    onRunCamp: (CampFocus, CampLength, Style?, Int?) -> CampResult?,
     onBack: () -> Unit
 ) {
     var focus by remember { mutableStateOf(CampFocus.POWER) }
     var length by remember { mutableStateOf(CampLength.FOUR_WEEKS) }
     var sparring by remember { mutableStateOf<Style?>(null) }
     var result by remember { mutableStateOf<CampResult?>(null) }
+    var drillStage by remember { mutableStateOf(DrillStage.NONE) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = "Training Camp",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+    ScreenScaffold(section = SectionId.TRAINING, onBack = onBack) {
+        SectionHeader(section = SectionId.TRAINING, title = "Training Camp")
+
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "One camp per month. Longer camps give more, but tire " +
                 "you out and risk injury. A sparring partner who fights " +
                 "like your next opponent sharpens your accuracy and defence.",
+            color = TextSecondary,
             fontSize = 14.sp
         )
         if (career.trainer != null) {
@@ -69,17 +74,64 @@ fun TrainingCampScreen(
                 text = "Trainer: ${career.trainer.name} " +
                     "(${career.trainer.tier.displayName}, " +
                     "${career.trainer.specialty.displayName} specialist)",
+                color = TextPrimary,
                 fontSize = 14.sp
             )
         }
         Text(
             text = "Your gym: ${career.gymLevel.displayName}",
+            color = TextPrimary,
             fontSize = 14.sp
         )
 
+        Spacer(modifier = Modifier.height(12.dp))
         val shown = result
-        if (shown == null) {
-            Text(text = "Camp focus", fontWeight = FontWeight.Bold)
+        if (shown == null && drillStage != DrillStage.NONE) {
+            // Milestone 6 (v2): the drill step runs before the camp.
+            // A drill result (or a skip) is what starts the camp.
+            when (drillStage) {
+                DrillStage.PICKER -> DrillPicker(
+                    onPick = { kind ->
+                        drillStage = if (kind == DrillKind.HEAVY_BAG) {
+                            DrillStage.HEAVY_BAG
+                        } else {
+                            DrillStage.SPEED_BAG
+                        }
+                    },
+                    onSkip = {
+                        result = onRunCamp(focus, length, sparring, null)
+                        drillStage = DrillStage.NONE
+                    }
+                )
+                DrillStage.HEAVY_BAG -> HeavyBagDrill(
+                    onDone = { score ->
+                        result = onRunCamp(focus, length, sparring, score)
+                        drillStage = DrillStage.NONE
+                    },
+                    onSkip = {
+                        result = onRunCamp(focus, length, sparring, null)
+                        drillStage = DrillStage.NONE
+                    }
+                )
+                DrillStage.SPEED_BAG -> SpeedBagDrill(
+                    onDone = { score ->
+                        result = onRunCamp(focus, length, sparring, score)
+                        drillStage = DrillStage.NONE
+                    },
+                    onSkip = {
+                        result = onRunCamp(focus, length, sparring, null)
+                        drillStage = DrillStage.NONE
+                    }
+                )
+                DrillStage.NONE -> Unit
+            }
+        } else if (shown == null) {
+            Text(
+                text = "Camp focus",
+                color = Gold,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             for (candidate in CampFocus.entries) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -113,7 +165,13 @@ fun TrainingCampScreen(
                 }
             }
 
-            Text(text = "Camp length", fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Camp length",
+                color = Gold,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             for (candidate in CampLength.entries) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -136,13 +194,21 @@ fun TrainingCampScreen(
                 }
             }
 
-            Text(text = "Sparring partner", fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Sparring partner",
+                color = Gold,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Pick a partner who fights like your next opponent " +
                     "(${opponentStyle?.displayName ?: "no fight arranged"}) " +
                     "for +1 Accuracy and +1 Defence.",
+                color = TextSecondary,
                 fontSize = 13.sp
             )
+            Spacer(modifier = Modifier.height(8.dp))
             for (candidate in Style.entries) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -158,7 +224,7 @@ fun TrainingCampScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
             Button(
-                onClick = { result = onRunCamp(focus, length, sparring) },
+                onClick = { drillStage = DrillStage.PICKER },
                 enabled = !career.campDoneThisMonth &&
                     career.cash >= length.cost,
                 modifier = Modifier.fillMaxWidth()
@@ -169,21 +235,36 @@ fun TrainingCampScreen(
                     } else if (career.cash < length.cost) {
                         "Not enough cash ($${length.cost} needed)"
                     } else {
-                        "Run camp — $${length.cost}"
+                        "Start camp — $${length.cost}"
                     }
                 )
             }
         } else {
-            Text(text = "Camp diary", fontWeight = FontWeight.Bold)
+            Text(
+                text = "Camp diary",
+                color = Gold,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             for (entry in shown.diary) {
-                Text(text = "• $entry", fontSize = 14.sp)
+                Text(
+                    text = "• $entry",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(text = "Results", fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Results",
+                color = Gold,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             for ((key, delta) in shown.deltas) {
                 Text(
                     text = "${key.displayName} " +
                         (if (delta >= 0) "+" else "") + delta,
+                    color = TextPrimary,
                     fontSize = 14.sp
                 )
             }
@@ -194,17 +275,21 @@ fun TrainingCampScreen(
                     } else {
                         "No new fans"
                     },
+                color = TextPrimary,
                 fontSize = 14.sp
             )
             if (shown.injury != null) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Injury: ${shown.injury.displayName} — " +
                         "${shown.injury.monthsLeft} month(s) out. " +
                         "Your doctor will speed recovery.",
+                    color = Color(0xFFFF5252),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
+            Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = onBack,
                 modifier = Modifier.fillMaxWidth()
@@ -212,12 +297,10 @@ fun TrainingCampScreen(
                 Text(text = "Back to dashboard")
             }
         }
-
-        OutlinedButton(
-            onClick = onBack,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(text = "Back")
-        }
     }
+}
+
+/** Milestone 6 (v2): which step of the pre-camp drills is showing. */
+private enum class DrillStage {
+    NONE, PICKER, HEAVY_BAG, SPEED_BAG
 }

@@ -1,12 +1,16 @@
 package com.titlechase.boxinglegacy.state
 
 import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import com.titlechase.boxinglegacy.model.AmateurState
 import com.titlechase.boxinglegacy.model.AttributeKey
 import com.titlechase.boxinglegacy.model.Attributes
 import com.titlechase.boxinglegacy.model.BeltHolder
 import com.titlechase.boxinglegacy.model.BeltOrg
+import com.titlechase.boxinglegacy.model.BusinessDef
+import com.titlechase.boxinglegacy.model.BUSINESS_DEFS
 import com.titlechase.boxinglegacy.model.BuzzTier
 import com.titlechase.boxinglegacy.model.CampFocus
 import com.titlechase.boxinglegacy.model.CampLength
@@ -21,24 +25,34 @@ import com.titlechase.boxinglegacy.model.EntranceMusic
 import com.titlechase.boxinglegacy.model.EntranceStyle
 import com.titlechase.boxinglegacy.model.FightMethod
 import com.titlechase.boxinglegacy.model.FightOutcome
+import com.titlechase.boxinglegacy.model.FeedReply
+import com.titlechase.boxinglegacy.model.FightPoster
+import com.titlechase.boxinglegacy.model.FightRecord
 import com.titlechase.boxinglegacy.model.FightSession
 import com.titlechase.boxinglegacy.model.FightStrategy
 import com.titlechase.boxinglegacy.model.Fighter
+import com.titlechase.boxinglegacy.model.FriendState
 import com.titlechase.boxinglegacy.model.GymLevel
 import com.titlechase.boxinglegacy.model.HALL_OF_FAME_THRESHOLD
 import com.titlechase.boxinglegacy.model.IMPROMPTU_SCENARIOS
 import com.titlechase.boxinglegacy.model.ImpromptuChoice
+import com.titlechase.boxinglegacy.model.Injury
+import com.titlechase.boxinglegacy.model.InjuryType
 import com.titlechase.boxinglegacy.model.InterviewChoice
 import com.titlechase.boxinglegacy.model.JUDGE_POOL
 import com.titlechase.boxinglegacy.model.MAJOR_BELTS
+import com.titlechase.boxinglegacy.model.LUXURY_DEFS
+import com.titlechase.boxinglegacy.model.MARKET_ASSETS
 import com.titlechase.boxinglegacy.model.MonthSummary
 import com.titlechase.boxinglegacy.model.NationsStage
 import com.titlechase.boxinglegacy.model.NewsItem
 import com.titlechase.boxinglegacy.model.NewsKind
 import com.titlechase.boxinglegacy.model.Opponent
 import com.titlechase.boxinglegacy.model.Origin
+import com.titlechase.boxinglegacy.model.OwnedBusiness
 import com.titlechase.boxinglegacy.model.PostCareerMode
 import com.titlechase.boxinglegacy.model.PressChoice
+import com.titlechase.boxinglegacy.model.PROPERTY_DEFS
 import com.titlechase.boxinglegacy.model.Promoter
 import com.titlechase.boxinglegacy.model.Record
 import com.titlechase.boxinglegacy.model.Rivalry
@@ -57,12 +71,23 @@ import com.titlechase.boxinglegacy.model.TrainerTier
 import com.titlechase.boxinglegacy.model.WeighInChoice
 import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.model.buzzTierFor
+import com.titlechase.boxinglegacy.model.businessIncome
+import com.titlechase.boxinglegacy.model.businessSellValue
+import com.titlechase.boxinglegacy.model.businessUpgradeCost
 import com.titlechase.boxinglegacy.model.callOutBlockedReason
 import com.titlechase.boxinglegacy.model.legacyScore
+import com.titlechase.boxinglegacy.model.luxurySellValue
+import com.titlechase.boxinglegacy.model.marketPrice
+import com.titlechase.boxinglegacy.model.maxLoan
 import com.titlechase.boxinglegacy.model.newCareer
+import com.titlechase.boxinglegacy.model.propertySellValue
 import com.titlechase.boxinglegacy.model.purseFor
 import com.titlechase.boxinglegacy.model.roundsForRank
+import com.titlechase.boxinglegacy.model.sponsorMonthlyPay
 import com.titlechase.boxinglegacy.model.toOpponent
+import com.titlechase.boxinglegacy.model.careerGoals
+import com.titlechase.boxinglegacy.model.posterVenue
+import com.titlechase.boxinglegacy.model.socialFeedPosts
 import com.titlechase.boxinglegacy.sim.advanceWorld
 import com.titlechase.boxinglegacy.sim.bestFromCountry
 import com.titlechase.boxinglegacy.sim.decideFight
@@ -77,6 +102,7 @@ import com.titlechase.boxinglegacy.sim.topFighters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 class GameViewModel : ViewModel() {
@@ -136,10 +162,11 @@ class GameViewModel : ViewModel() {
             (current.postCareer == PostCareerMode.TRAINER ||
                 current.postCareer == PostCareerMode.PROMOTER)
         ) {
-            return advanceManagerMonth(current)
+            val summary = advanceManagerMonth(current)
+            autosave()
+            return summary
         }
         val newCondition = (current.condition + 10).coerceAtMost(100)
-        val conditionChange = newCondition - current.condition
 
         // ---- Money: expenses, wages, sponsor pay ----
         var moneyChange = -200L
@@ -152,11 +179,16 @@ class GameViewModel : ViewModel() {
         if (current.doctorLevel != StaffLevel.NONE) {
             moneyChange -= current.doctorLevel.monthlyFee
         }
-        // Sponsors pay monthly, scaled by fan buzz.
+        // Sponsors pay monthly, scaled by fan buzz and by loyalty:
+        // every month a sponsor stays, they pay 5% more (capped +50%).
         val buzz = buzzTierFor(current.followers, current.winStreak)
         var sponsorPay = 0L
         for (sponsor in current.sponsors) {
-            sponsorPay += (sponsor.monthlyPay * buzz.sponsorMult).toLong()
+            sponsorPay += sponsorMonthlyPay(
+                sponsor,
+                current.sponsorMonths[sponsor.name] ?: 0,
+                buzz
+            )
         }
         moneyChange += sponsorPay
         if (sponsorPay > 0) {
@@ -183,22 +215,12 @@ class GameViewModel : ViewModel() {
             }
         }
 
-        // ---- Trainer: leaves if the player keeps losing or cannot pay ----
-        var newTrainer = trainer
-        if (trainer != null) {
-            val broke = newCash < trainer.monthlyFee
-            if (current.consecutiveLosses >= 3) {
-                notes += "${trainer.name} has left: three straight losses " +
-                    "were too much. You are without a trainer."
-                newTrainer = null
-            } else if (broke) {
-                notes += "${trainer.name} has left: you could not pay his fee."
-                newTrainer = null
-            } else if (current.consecutiveLosses == 2) {
-                notes += "${trainer.name} warns you: one more loss and " +
-                    "he walks. He did not sign up for this."
-            }
-        }
+        // ---- Trainer journey (v2): the trainer never leaves on his
+        // own — no walking away after losses, no quitting over pay.
+        // The bond only grows, and only the player can fire him
+        // (see fireTrainer). A broke month still charges the fee
+        // below like any other expense; the trainer stays.
+        val newTrainer = trainer
 
         // ---- Ageing: on the January rollover ----
         val newAge = if (isJanuaryRollover) {
@@ -211,29 +233,51 @@ class GameViewModel : ViewModel() {
         // ---- Milestone 5: competitions and the stable ----
         val compResult = processCompetitions(current, newMonth, newYear)
         notes += compResult.notes
-        val finalCash = (newCash + compResult.cashDelta).coerceAtLeast(0L)
+
+        // ---- Finance: sponsors age, businesses pay, home upkeep,
+        // savings and loans earn interest, markets move ----
+        val finance = financeMonth(current, newMonth, newYear)
+        notes += finance.notes
+        val finalCash = (newCash + compResult.cashDelta +
+            finance.cashDelta).coerceAtLeast(0L)
+        val finalCondition = (newCondition + finance.recoveryBonus)
+            .coerceAtMost(100)
 
         val updated = current.copy(
             fighter = agedFighter,
             month = newMonth,
             year = newYear,
-            condition = newCondition,
+            condition = finalCondition,
             cash = finalCash,
-            netWorth = finalCash,
+            netWorth = (finalCash + finance.savings - finance.loan)
+                .coerceAtLeast(0L),
             followers = (current.followers + Random.nextInt(0, 4) +
-                compResult.followersDelta).coerceAtLeast(0),
+                compResult.followersDelta + finance.followersDelta)
+                .coerceAtLeast(0),
             injury = injury,
             trainer = newTrainer,
             trainerName = newTrainer?.name ?: "None",
             campDoneThisMonth = false,
             competitions = compResult.competitions,
-            stable = compResult.stable
+            stable = compResult.stable,
+            sponsorMonths = finance.sponsorMonths,
+            marketHoldings = finance.marketHoldings,
+            marketReturns = finance.marketReturns,
+            marketInvested = finance.marketInvested,
+            savings = finance.savings,
+            loan = finance.loan,
+            morale = finance.morale,
+            friends = finance.friends,
+            familyMonthKey = finance.familyMonthKey,
+            familySent = finance.familySent
         )
 
         val newWorld = advanceWorld(_world.value)
 
         _career.value = updated
-        _world.value = newWorld.copy(news = compResult.news + newWorld.news)
+        _world.value = newWorld.copy(
+            news = compResult.news + finance.news + newWorld.news
+        )
 
         // ---- Impromptu interview: about a third of months ----
         val interview = if (random.nextDouble() < 0.35) {
@@ -242,17 +286,186 @@ class GameViewModel : ViewModel() {
             null
         }
 
+        // The month is done and the career is saved: the player never
+        // loses progress because they forgot to save manually.
+        autosave()
+        // Milestone 6 (v2): a new month can complete a goal.
+        checkGoals()
         return MonthSummary(
             month = newMonth,
             year = newYear,
-            moneyChange = moneyChange + compResult.cashDelta,
-            conditionChange = conditionChange,
+            moneyChange = moneyChange + compResult.cashDelta +
+                finance.cashDelta,
+            conditionChange = finalCondition - current.condition,
             ageChanged = isJanuaryRollover,
-            headlines = (compResult.news + newWorld.news).take(3)
-                .map { it.headline },
+            headlines = (compResult.news + finance.news + newWorld.news)
+                .take(3).map { it.headline },
             rankChange = 0,
             interview = interview,
             notes = notes
+        )
+    }
+
+    /**
+     * Monthly finance processing: sponsors age one month (loyalty
+     * builds), goodwill trickles into followers, businesses pay,
+     * the home takes upkeep and gives recovery, savings earn 1%
+     * interest, loans charge 2%, every market moves and the biggest
+     * mover makes money news, morale drifts back toward 70, and a
+     * close friend may slip the player a small gift.
+     */
+    private data class FinanceOutcome(
+        val cashDelta: Long,
+        val followersDelta: Int,
+        val recoveryBonus: Int,
+        val notes: List<String>,
+        val news: List<NewsItem>,
+        val sponsorMonths: Map<String, Int>,
+        val marketHoldings: Map<String, Int>,
+        val marketReturns: Map<String, Double>,
+        val marketInvested: Long,
+        val savings: Long,
+        val loan: Long,
+        val morale: Int,
+        val friends: List<FriendState>,
+        val familyMonthKey: Int,
+        val familySent: Long
+    )
+
+    private fun financeMonth(
+        current: CareerState,
+        newMonth: Int,
+        newYear: Int
+    ): FinanceOutcome {
+        val notes = mutableListOf<String>()
+        var cashDelta = 0L
+        var followersDelta = 0
+
+        // Sponsors: age one month; goodwill wins or costs fans.
+        val sponsorMonths = current.sponsorMonths.toMutableMap()
+        var goodwillTotal = 0
+        for (sponsor in current.sponsors) {
+            sponsorMonths[sponsor.name] =
+                (sponsorMonths[sponsor.name] ?: 0) + 1
+            goodwillTotal += sponsor.goodwill
+        }
+        if (goodwillTotal != 0) {
+            followersDelta += goodwillTotal
+            if (goodwillTotal < 0) {
+                notes += "A controversial sponsor cost you " +
+                    "${-goodwillTotal} fans this month."
+            }
+        }
+
+        // Businesses pay their monthly income.
+        var businessIncomeTotal = 0L
+        for (owned in current.businesses) {
+            val def = BUSINESS_DEFS.find { it.id == owned.id }
+                ?: continue
+            businessIncomeTotal += businessIncome(def, owned.level)
+        }
+        if (businessIncomeTotal > 0) {
+            cashDelta += businessIncomeTotal
+            notes += "Your businesses paid $$businessIncomeTotal."
+        }
+
+        // Home: upkeep out, recovery in.
+        var recoveryBonus = 0
+        val home = current.homeId?.let { id ->
+            PROPERTY_DEFS.find { it.id == id }
+        }
+        if (home != null) {
+            cashDelta -= home.upkeep
+            recoveryBonus = home.recoveryBonus
+            if (home.upkeep > 0) {
+                notes += "Home upkeep: -$${home.upkeep} (${home.name})."
+            }
+        }
+
+        // Savings earn 1% a month; loans charge 2%.
+        var savings = current.savings
+        if (savings > 0) {
+            val interest = savings / 100
+            if (interest > 0) savings += interest
+        }
+        var loan = current.loan
+        if (loan > 0) {
+            val interest = (loan * 2) / 100
+            loan += interest
+            notes += "Loan interest: $$interest added to what you owe."
+        }
+
+        // Markets move. The biggest mover makes money news, so the
+        // News tab and the Markets tab are connected.
+        val marketReturns = current.marketReturns.toMutableMap()
+        var biggest: Pair<String, Double>? = null
+        for (asset in MARKET_ASSETS) {
+            val move = (random.nextDouble() * 2 - 1) * asset.volatility
+            val updated = (marketReturns[asset.id] ?: 0.0) + move
+            marketReturns[asset.id] = updated
+            if (biggest == null || kotlin.math.abs(move) >
+                kotlin.math.abs(biggest.second)
+            ) {
+                biggest = asset.id to move
+            }
+        }
+        val moneyNews = mutableListOf<NewsItem>()
+        val (assetId, move) = biggest ?: ("" to 0.0)
+        val asset = MARKET_ASSETS.find { it.id == assetId }
+        if (asset != null && kotlin.math.abs(move) > 0.03) {
+            val direction = if (move > 0) "surges" else "slides"
+            val pct = (kotlin.math.abs(move) * 100).toInt()
+            moneyNews += NewsItem(
+                headline = "${asset.name} $direction $pct% " +
+                    "on the markets",
+                body = if (move > 0) {
+                    "Investors piled into ${asset.name} this month. " +
+                        "Holders are smiling."
+                } else {
+                    "${asset.name} lost ground this month. " +
+                        "Holders are feeling it."
+                },
+                kind = NewsKind.MONEY,
+                month = newMonth,
+                year = newYear
+            )
+        }
+
+        // Morale drifts back toward 70; a rough month drags it down.
+        var morale = current.morale
+        morale = when {
+            morale < 70 -> (morale + 1).coerceAtMost(70)
+            morale > 70 -> (morale - 1).coerceAtLeast(70)
+            else -> morale
+        }
+        if (current.condition < 40) morale = (morale - 1).coerceAtLeast(0)
+
+        // A close friend may slip the player a small gift.
+        val friends = current.friends.toMutableList()
+        val closeFriend = friends.filter { it.closeness >= 60 }
+            .randomOrNull(random)
+        if (closeFriend != null && random.nextDouble() < 0.25) {
+            cashDelta += 50
+            notes += "${closeFriend.name} slipped you \$50 " +
+                "for the gym fund."
+        }
+
+        return FinanceOutcome(
+            cashDelta = cashDelta,
+            followersDelta = followersDelta,
+            recoveryBonus = recoveryBonus,
+            notes = notes,
+            news = moneyNews,
+            sponsorMonths = sponsorMonths,
+            marketHoldings = current.marketHoldings,
+            marketReturns = marketReturns,
+            marketInvested = current.marketInvested,
+            savings = savings,
+            loan = loan,
+            morale = morale,
+            friends = friends,
+            familyMonthKey = current.familyMonthKey,
+            familySent = current.familySent
         )
     }
 
@@ -734,11 +947,42 @@ class GameViewModel : ViewModel() {
         _fightSession.value = session
         _preselectedOpponent.value = null
         fightApplied = false
+        // Milestone 6 (v2): a big fight gets a poster — a title fight,
+        // a fight where the player defends a belt, or a grudge fight.
+        // Newest first, capped at 30, result stamped in finishFight.
+        val opponentBelts = _world.value.belts
+            .filter { it.holderName == opponent.name }
+            .map { it.org }
+        val beltsAtStake = (opponentBelts + career.competitions.beltsHeld)
+            .distinct()
+        val bigFight = beltsAtStake.isNotEmpty() ||
+            badBloodWith(opponent.name) >= 30
+        var updatedCareer = career
+        if (bigFight) {
+            val poster = FightPoster(
+                opponentName = opponent.name,
+                opponentRecord = opponent.recordText(),
+                playerName = career.fighter.name,
+                playerRecord = career.fighter.record.display(),
+                month = career.month,
+                year = career.year,
+                venue = posterVenue(opponent.name),
+                belts = beltsAtStake.map { it.displayName },
+                result = null,
+                kind = if (beltsAtStake.isNotEmpty()) "TITLE" else "RIVALRY"
+            )
+            updatedCareer = career.copy(
+                posters = (listOf(poster) + career.posters).take(30)
+            )
+        }
         // The first pro fight ends the amateur phase.
         if (career.amateur.phaseActive) {
-            _career.value = career.copy(
+            updatedCareer = updatedCareer.copy(
                 amateur = career.amateur.copy(phaseActive = false)
             )
+        }
+        if (bigFight || career.amateur.phaseActive) {
+            _career.value = updatedCareer
         }
     }
 
@@ -790,8 +1034,17 @@ class GameViewModel : ViewModel() {
         )
         var final = updated
         if (result.ended) {
+            // v2: a count-out KO and a referee/doctor/corner stoppage
+            // both end with the opponent's health above 0, so the
+            // health and knockdown checks alone would mis-decide
+            // them as losses. countOut is the opponent counted out;
+            // oppStopped is the opponent stopped by the referee, the
+            // doctor, or his own corner. (The player's own count-out
+            // needs no flag: it already decides false here.)
             val playerWon = result.oppHealth <= 0 ||
-                result.oppKnockdowns >= 3
+                result.oppKnockdowns >= 3 ||
+                updated.countOut ||
+                updated.oppStopped
             val outcome = stoppageOutcome(updated, playerWon, result.endReason)
             final = updated.copy(outcome = outcome)
         } else if (updated.currentRound >= updated.totalRounds) {
@@ -843,6 +1096,21 @@ class GameViewModel : ViewModel() {
         val career = _career.value ?: return null
         val opponent = session.opponent
 
+        // v2: a lingering cut-eye injury from this fight. Only when
+        // the player was cut or swollen and has no injury already:
+        // a cut is 25%, swelling alone is 15%. Always a cut eye,
+        // 1 month. The outcome carries it for the result screen.
+        val lingeringInjury: String? =
+            if (career.injury != null) {
+                null
+            } else if (outcome.playerCut) {
+                if (random.nextDouble() < 0.25) "cut eye" else null
+            } else if (outcome.playerSwelling) {
+                if (random.nextDouble() < 0.15) "cut eye" else null
+            } else {
+                null
+            }
+
         val newRank = rankAfterFight(
             career.rank, opponent.rank, outcome.playerWon, outcome.draw
         )
@@ -883,6 +1151,21 @@ class GameViewModel : ViewModel() {
         } else {
             career.consecutiveLosses + 1
         }
+        // Milestone 6 (v2): the poster result, stamped onto the matching
+        // poster (same opponent, same month, still unfought).
+        val posterResult = when {
+            outcome.draw -> "D — Draw"
+            outcome.playerWon -> when (outcome.method) {
+                FightMethod.KO, FightMethod.TKO ->
+                    "W — ${outcome.method.name} R${outcome.endRound}"
+                else -> "W — ${outcome.method.name}"
+            }
+            else -> when (outcome.method) {
+                FightMethod.KO, FightMethod.TKO ->
+                    "L — ${outcome.method.name} R${outcome.endRound}"
+                else -> "L — ${outcome.method.name}"
+            }
+        }
         val updated = career.copy(
             fighter = career.fighter.copy(record = newRecord),
             cash = career.cash + purseNet,
@@ -891,10 +1174,43 @@ class GameViewModel : ViewModel() {
                 .coerceAtLeast(0),
             rank = newRank,
             condition = (career.condition - 15).coerceAtLeast(30),
+            injury = if (lingeringInjury != null) {
+                Injury(InjuryType.CUT_EYE, InjuryType.CUT_EYE.baseMonths)
+            } else {
+                career.injury
+            },
             rivalries = updatedRivalries,
             winStreak = newWinStreak,
             consecutiveLosses = newLosses,
-            campDoneThisMonth = false
+            campDoneThisMonth = false,
+            // Milestone 6 (v2): career earnings and the poster result.
+            careerEarnings = career.careerEarnings + purseNet,
+            posters = career.posters.map { poster ->
+                if (poster.opponentName == opponent.name &&
+                    poster.month == career.month &&
+                    poster.year == career.year &&
+                    poster.result == null
+                ) {
+                    poster.copy(result = posterResult)
+                } else {
+                    poster
+                }
+            },
+            // The record book: every fight, newest last, for BOXREC.
+            fightHistory = career.fightHistory + FightRecord(
+                opponentName = opponent.name,
+                result = when {
+                    outcome.draw -> "D"
+                    outcome.playerWon -> "W"
+                    else -> "L"
+                },
+                method = outcome.method.name,
+                round = outcome.endRound,
+                month = career.month,
+                year = career.year,
+                rounds = session.totalRounds,
+                purse = purseNet
+            )
         )
         _career.value = updated
 
@@ -945,6 +1261,9 @@ class GameViewModel : ViewModel() {
                 kind = NewsKind.TITLE
             )
         }
+        // Milestone 6 (v2): the first belt is the trainer's moment too.
+        val firstTitleWon = career.competitions.beltsHeld.isEmpty() &&
+            newBeltsHeld.isNotEmpty()
         if (newBeltsHeld != career.competitions.beltsHeld ||
             newTitleDefences != career.competitions.titleDefences
         ) {
@@ -952,7 +1271,9 @@ class GameViewModel : ViewModel() {
                 competitions = career.competitions.copy(
                     beltsHeld = newBeltsHeld,
                     titleDefences = newTitleDefences
-                )
+                ),
+                firstTitleWithTrainer = career.firstTitleWithTrainer ||
+                    firstTitleWon
             )
         }
         val updatedFighters = world.fighters.map { rosterFighter ->
@@ -989,7 +1310,7 @@ class GameViewModel : ViewModel() {
             }
             else -> "${opponent.name} beats ${career.fighter.name}"
         }
-        val resultBody = if (outcome.controversial) {
+        val resultBodyBase = if (outcome.controversial) {
             "A controversial decision — the crowd booed the verdict as " +
                 "${career.fighter.name} was judged to have lost a fight most " +
                 "ringside observers scored the other way."
@@ -1002,6 +1323,64 @@ class GameViewModel : ViewModel() {
         } else {
             "${career.fighter.name} falls to ${newRecord.wins}-" +
                 "${newRecord.losses} and slips to #${newRank} in the world."
+        }
+        // v2: the fight's story in Boxing News, from the outcome's
+        // real numbers — knockdowns, the count, cuts and swelling.
+        // Each bit is a full sentence with its own subject.
+        val storyBits = mutableListOf<String>()
+        if (outcome.countOut) {
+            storyBits += "${opponent.name} was counted out at 10 in " +
+                "round ${outcome.endRound}."
+        } else if (outcome.oppKnockdowns > 0) {
+            val times = when (outcome.oppKnockdowns) {
+                1 -> "once"
+                2 -> "twice"
+                else -> "${outcome.oppKnockdowns} times"
+            }
+            val beaten = if (outcome.lastRiseAt > 0) {
+                ", beaten at the count of ${outcome.lastRiseAt}"
+            } else {
+                ""
+            }
+            storyBits += "${career.fighter.name} dropped " +
+                "${opponent.name} $times$beaten."
+        }
+        if (outcome.playerCountOut) {
+            storyBits += "${career.fighter.name} was counted out at 10 " +
+                "in round ${outcome.endRound}."
+        } else if (outcome.playerKnockdowns > 0) {
+            val times = when (outcome.playerKnockdowns) {
+                1 -> "once"
+                2 -> "twice"
+                else -> "${outcome.playerKnockdowns} times"
+            }
+            val beaten = if (outcome.lastRiseAt > 0) {
+                ", beating the count at ${outcome.lastRiseAt}"
+            } else {
+                ""
+            }
+            storyBits += "${opponent.name} dropped " +
+                "${career.fighter.name} $times$beaten."
+        }
+        if (outcome.oppCut) {
+            storyBits += "${opponent.name} was cut over the eye."
+        }
+        if (outcome.playerCut) {
+            storyBits += "${career.fighter.name} was cut over the left eye."
+        }
+        if (outcome.oppSwelling) {
+            storyBits += "${opponent.name}'s eye swelled shut."
+        }
+        if (outcome.playerSwelling) {
+            storyBits += "${career.fighter.name}'s eye swelled shut."
+        }
+        if (lingeringInjury != null) {
+            storyBits += "${career.fighter.name} left with a $lingeringInjury."
+        }
+        val resultBody = if (storyBits.isEmpty()) {
+            resultBodyBase
+        } else {
+            "$resultBodyBase ${storyBits.joinToString(" ")}"
         }
         _world.value = world.copy(
             fighters = updatedFighters,
@@ -1017,8 +1396,25 @@ class GameViewModel : ViewModel() {
             ) + world.news
         )
 
-        val rankedOutcome = outcome.copy(oldRank = career.rank, newRank = newRank)
+        val rankedOutcome = outcome.copy(
+            oldRank = career.rank,
+            newRank = newRank,
+            lingeringInjury = lingeringInjury
+        )
         _fightSession.value = session.copy(outcome = rankedOutcome)
+        // The fight is over and its result is in the career: autosave now.
+        autosave()
+        // Milestone 6 (v2): the shared celebration — the trainer finally
+        // has his champion. Shown after the autosave so the notice
+        // is not overwritten by the "Autosaved" note.
+        if (firstTitleWon && career.trainer != null) {
+            showNotice(
+                "🏆 We did it — ${career.trainer.name} finally has " +
+                    "his champion!"
+            )
+        }
+        // Milestone 6 (v2): a fight can complete a goal.
+        checkGoals()
         return rankedOutcome
     }
 
@@ -1087,9 +1483,15 @@ class GameViewModel : ViewModel() {
     }
 
     /** A call-out heats the rivalry and pre-selects the target in Arrange Fight. */
-    fun callOut(opponent: Opponent) {
-        val career = _career.value ?: return
+    /** One call-out per month (OWNER-FEEDBACK item 19): the second
+     * call-out in the same month is refused and returns false, so
+     * the UI can say why instead of silently spending the heat. */
+    fun callOut(opponent: Opponent): Boolean {
+        val career = _career.value ?: return false
+        val key = career.year * 12 + career.month
+        if (career.lastCallOutMonthKey == key) return false
         _career.value = career.copy(
+            lastCallOutMonthKey = key,
             rivalries = updateRivalry(
                 career.rivalries,
                 opponent.name,
@@ -1097,6 +1499,7 @@ class GameViewModel : ViewModel() {
             )
         )
         _preselectedOpponent.value = opponent.name
+        return true
     }
 
     fun clearFight() {
@@ -1110,11 +1513,19 @@ class GameViewModel : ViewModel() {
      * Runs one training camp. One camp per month; it costs money and
      * condition, and a sparring partner who mimics the next opponent
      * sharpens the tools for this fight.
+     *
+     * Milestone 6 (v2): [drillScore] is the player's drill result
+     * (0-100), or null when the drills were skipped. A perfect drill
+     * gives the full camp bonus and a little extra, a poor one gives
+     * less; skipping takes the standard bonus. The trainer bond also
+     * grows by 2 per camp (cap 100) and adds +1 to the camp's gains
+     * per 25 bond — he learns the player's style.
      */
     fun runTrainingCamp(
         focus: CampFocus,
         length: CampLength,
-        sparringStyle: Style?
+        sparringStyle: Style?,
+        drillScore: Int? = null
     ): CampResult? {
         val career = _career.value ?: return null
         if (career.campDoneThisMonth) return null
@@ -1131,7 +1542,44 @@ class GameViewModel : ViewModel() {
             difficulty = career.difficulty,
             random = random
         )
-        val newAttributes = career.fighter.attributes.plus(result.deltas)
+        val drillFactor = when {
+            drillScore == null -> 1.0
+            drillScore >= 90 -> 1.15
+            drillScore >= 70 -> 1.0
+            drillScore >= 40 -> 0.75
+            else -> 0.5
+        }
+        val newBond = if (career.trainer != null) {
+            (career.trainerBond + 2).coerceAtMost(100)
+        } else {
+            career.trainerBond
+        }
+        val bondBonus = newBond / 25
+        val scaledDeltas = result.deltas.mapValues { (_, gain) ->
+            if (gain > 0) {
+                (gain * drillFactor).roundToInt() + bondBonus
+            } else {
+                gain
+            }
+        }
+        val diary = result.diary.toMutableList()
+        diary += if (drillScore == null) {
+            "Drills skipped — standard camp bonus."
+        } else {
+            val verdict = when {
+                drillScore >= 90 -> "perfect, full camp bonus and a little extra"
+                drillScore >= 70 -> "sharp hands, full camp bonus"
+                drillScore >= 40 -> "solid work, most of the camp bonus"
+                else -> "rusty hands, half the camp bonus"
+            }
+            "Drills: $drillScore/100 — $verdict."
+        }
+        if (bondBonus > 0 && career.trainer != null) {
+            diary += "Trainer bond $newBond/100 — ${career.trainer.name} " +
+                "knows your style now, +$bondBonus to camp gains."
+        }
+        val adjusted = result.copy(deltas = scaledDeltas, diary = diary)
+        val newAttributes = career.fighter.attributes.plus(scaledDeltas)
         _career.value = career.copy(
             fighter = career.fighter.copy(attributes = newAttributes),
             cash = career.cash - length.cost,
@@ -1141,9 +1589,10 @@ class GameViewModel : ViewModel() {
             followers = (career.followers + result.followersDelta)
                 .coerceAtLeast(0),
             injury = result.injury ?: career.injury,
-            campDoneThisMonth = true
+            campDoneThisMonth = true,
+            trainerBond = newBond
         )
-        return result
+        return adjusted
     }
 
     /** Trainers the player can hire right now (not the current one). */
@@ -1165,15 +1614,22 @@ class GameViewModel : ViewModel() {
         if (career.cash < trainer.monthlyFee) return false
         _career.value = career.copy(
             trainer = trainer,
-            trainerName = trainer.name
+            trainerName = trainer.name,
+            // Milestone 6 (v2): a new trainer starts at bond 10.
+            trainerBond = 10
         )
         return true
     }
 
-    /** Fires the current trainer. */
+    /** Fires the current trainer. The player's choice only — the
+     * trainer never leaves on his own. The bond resets to 0. */
     fun fireTrainer() {
         val career = _career.value ?: return
-        _career.value = career.copy(trainer = null, trainerName = "None")
+        _career.value = career.copy(
+            trainer = null,
+            trainerName = "None",
+            trainerBond = 0
+        )
     }
 
     /** Hires a cutman at a level. The fee is charged monthly. */
@@ -1201,6 +1657,255 @@ class GameViewModel : ViewModel() {
         return true
     }
 
+    // ---------- Finance actions: markets, business, home, luxury,
+    // family, friends, bank. Cash moves shift net worth by the same
+    // amount; bank moves (savings/loans) keep net worth unchanged
+    // because savings and loans are already part of it. ----------
+
+    /** Buys shares of a market asset at the current price. */
+    fun buyMarket(assetId: String, shares: Int): Boolean {
+        val career = _career.value ?: return false
+        if (shares <= 0) return false
+        val asset = MARKET_ASSETS.find { it.id == assetId } ?: return false
+        val cost = marketPrice(asset, career.marketReturns) * shares
+        if (career.cash < cost) return false
+        val held = (career.marketHoldings[assetId] ?: 0) + shares
+        _career.value = career.copy(
+            cash = career.cash - cost,
+            netWorth = career.netWorth - cost,
+            marketHoldings = career.marketHoldings + (assetId to held),
+            marketInvested = career.marketInvested + cost
+        )
+        return true
+    }
+
+    /** Sells shares of a market asset at the current price. */
+    fun sellMarket(assetId: String, shares: Int): Boolean {
+        val career = _career.value ?: return false
+        if (shares <= 0) return false
+        val held = career.marketHoldings[assetId] ?: return false
+        if (shares > held) return false
+        val asset = MARKET_ASSETS.find { it.id == assetId } ?: return false
+        val proceeds = marketPrice(asset, career.marketReturns) * shares
+        val basis = if (held > 0) {
+            career.marketInvested * shares / held
+        } else {
+            0L
+        }
+        val holdings = if (held - shares <= 0) {
+            career.marketHoldings - assetId
+        } else {
+            career.marketHoldings + (assetId to (held - shares))
+        }
+        _career.value = career.copy(
+            cash = career.cash + proceeds,
+            netWorth = career.netWorth + proceeds,
+            marketHoldings = holdings,
+            marketInvested = (career.marketInvested - basis).coerceAtLeast(0L)
+        )
+        return true
+    }
+
+    /** Buys a business. It pays monthly income from next month. */
+    fun buyBusiness(defId: String): Boolean {
+        val career = _career.value ?: return false
+        if (career.businesses.any { it.id == defId }) return false
+        val def = BUSINESS_DEFS.find { it.id == defId } ?: return false
+        if (career.cash < def.cost) return false
+        _career.value = career.copy(
+            cash = career.cash - def.cost,
+            netWorth = career.netWorth - def.cost,
+            businesses = career.businesses + OwnedBusiness(defId, 1)
+        )
+        return true
+    }
+
+    /** Upgrades a business one level (max 3). Income grows with it. */
+    fun upgradeBusiness(defId: String): Boolean {
+        val career = _career.value ?: return false
+        val owned = career.businesses.find { it.id == defId } ?: return false
+        if (owned.level >= 3) return false
+        val def = BUSINESS_DEFS.find { it.id == defId } ?: return false
+        val cost = businessUpgradeCost(def, owned.level)
+        if (career.cash < cost) return false
+        _career.value = career.copy(
+            cash = career.cash - cost,
+            netWorth = career.netWorth - cost,
+            businesses = career.businesses.map {
+                if (it.id == defId) it.copy(level = it.level + 1) else it
+            }
+        )
+        return true
+    }
+
+    /** Sells a business for half what was put into it. */
+    fun sellBusiness(defId: String): Boolean {
+        val career = _career.value ?: return false
+        val owned = career.businesses.find { it.id == defId } ?: return false
+        val def = BUSINESS_DEFS.find { it.id == defId } ?: return false
+        val value = businessSellValue(def, owned.level)
+        _career.value = career.copy(
+            cash = career.cash + value,
+            netWorth = career.netWorth + value,
+            businesses = career.businesses.filter { it.id != defId }
+        )
+        return true
+    }
+
+    /** Buys a home. One home at a time — sell the old one first. */
+    fun buyHome(defId: String): Boolean {
+        val career = _career.value ?: return false
+        if (career.homeId != null) return false
+        val def = PROPERTY_DEFS.find { it.id == defId } ?: return false
+        if (career.cash < def.cost) return false
+        _career.value = career.copy(
+            cash = career.cash - def.cost,
+            netWorth = career.netWorth - def.cost,
+            homeId = defId
+        )
+        return true
+    }
+
+    /** Sells the current home for 70% of what it cost. */
+    fun sellHome(): Boolean {
+        val career = _career.value ?: return false
+        val def = PROPERTY_DEFS.find { it.id == career.homeId }
+            ?: return false
+        val value = propertySellValue(def)
+        _career.value = career.copy(
+            cash = career.cash + value,
+            netWorth = career.netWorth + value,
+            homeId = null
+        )
+        return true
+    }
+
+    /** Buys a luxury item. Costs real money, wins real fans. */
+    fun buyLuxury(defId: String): Boolean {
+        val career = _career.value ?: return false
+        if (defId in career.luxuryOwned) return false
+        val def = LUXURY_DEFS.find { it.id == defId } ?: return false
+        if (career.cash < def.cost) return false
+        _career.value = career.copy(
+            cash = career.cash - def.cost,
+            netWorth = career.netWorth - def.cost,
+            luxuryOwned = career.luxuryOwned + defId,
+            followers = career.followers + def.followers
+        )
+        return true
+    }
+
+    /** Sells a luxury item for half what it cost. Fans stay won. */
+    fun sellLuxury(defId: String): Boolean {
+        val career = _career.value ?: return false
+        if (defId !in career.luxuryOwned) return false
+        val def = LUXURY_DEFS.find { it.id == defId } ?: return false
+        val value = luxurySellValue(def)
+        _career.value = career.copy(
+            cash = career.cash + value,
+            netWorth = career.netWorth + value,
+            luxuryOwned = career.luxuryOwned - defId
+        )
+        return true
+    }
+
+    /** A day with the family. Once a month: morale and condition up. */
+    fun familyTime(): Boolean {
+        val career = _career.value ?: return false
+        val key = career.year * 12 + career.month
+        if (career.familyMonthKey == key) return false
+        _career.value = career.copy(
+            morale = (career.morale + 8).coerceAtMost(100),
+            condition = (career.condition + 5).coerceAtMost(100),
+            familyMonthKey = key
+        )
+        return true
+    }
+
+    /** Sends money home to the family. Morale up, and it is remembered. */
+    fun sendMoneyHome(amount: Long): Boolean {
+        val career = _career.value ?: return false
+        if (amount <= 0 || career.cash < amount) return false
+        _career.value = career.copy(
+            cash = career.cash - amount,
+            netWorth = career.netWorth - amount,
+            familySent = career.familySent + amount,
+            morale = (career.morale + 3).coerceAtMost(100)
+        )
+        return true
+    }
+
+    /** Hangs out with a friend. Once a month each: closer, morale up. */
+    fun hangOut(friendName: String): Boolean {
+        val career = _career.value ?: return false
+        val key = career.year * 12 + career.month
+        val friend = career.friends.find { it.name == friendName }
+            ?: return false
+        if (friend.lastHangoutKey == key) return false
+        _career.value = career.copy(
+            morale = (career.morale + 4).coerceAtMost(100),
+            condition = (career.condition + 2).coerceAtMost(100),
+            friends = career.friends.map {
+                if (it.name == friendName) {
+                    it.copy(
+                        closeness = (it.closeness + 10).coerceAtMost(100),
+                        lastHangoutKey = key
+                    )
+                } else {
+                    it
+                }
+            }
+        )
+        return true
+    }
+
+    /** Moves cash into savings. Net worth unchanged; interest is 1%/mo. */
+    fun depositSavings(amount: Long): Boolean {
+        val career = _career.value ?: return false
+        if (amount <= 0 || career.cash < amount) return false
+        _career.value = career.copy(
+            cash = career.cash - amount,
+            savings = career.savings + amount
+        )
+        return true
+    }
+
+    /** Moves savings back into cash. Net worth unchanged. */
+    fun withdrawSavings(amount: Long): Boolean {
+        val career = _career.value ?: return false
+        if (amount <= 0 || career.savings < amount) return false
+        _career.value = career.copy(
+            cash = career.cash + amount,
+            savings = career.savings - amount
+        )
+        return true
+    }
+
+    /** Borrows from the bank, up to the limit for the player's rank. */
+    fun borrowLoan(amount: Long): Boolean {
+        val career = _career.value ?: return false
+        if (amount <= 0) return false
+        if (career.loan + amount > maxLoan(career.rank)) return false
+        _career.value = career.copy(
+            cash = career.cash + amount,
+            loan = career.loan + amount
+        )
+        return true
+    }
+
+    /** Repays part of the bank loan. Interest is 2% a month. */
+    fun repayLoan(amount: Long): Boolean {
+        val career = _career.value ?: return false
+        if (amount <= 0) return false
+        val paid = minOf(amount, career.loan, career.cash)
+        if (paid <= 0) return false
+        _career.value = career.copy(
+            cash = career.cash - paid,
+            loan = career.loan - paid
+        )
+        return true
+    }
+
     /**
      * Applies an impromptu interview answer: fans, Bad Blood, heat, and
      * sponsor risk. A brash answer can cost a sponsor deal — the choice
@@ -1218,16 +1923,20 @@ class GameViewModel : ViewModel() {
             )
         }
         var sponsors = career.sponsors
+        var sponsorMonths = career.sponsorMonths
         if (choice.sponsorRisk && sponsors.isNotEmpty() &&
             random.nextDouble() < 0.5
         ) {
+            val dropped = sponsors.last()
             sponsors = sponsors.dropLast(1)
+            sponsorMonths = sponsorMonths - dropped.name
         }
         _career.value = career.copy(
             followers = (career.followers + choice.followersDelta)
                 .coerceAtLeast(0),
             rivalries = rivalries,
-            sponsors = sponsors
+            sponsors = sponsors,
+            sponsorMonths = sponsorMonths
         )
     }
 
@@ -1269,6 +1978,91 @@ class GameViewModel : ViewModel() {
         return buzzTierFor(career.followers, career.winStreak)
     }
 
+    /**
+     * Milestone 6 (v2): answers one social feed post. Each post can
+     * only be answered once. Respectful cools a rivalry and builds
+     * goodwill; confident builds the name; trash talk heats the
+     * rivalry and costs goodwill; silence just moves on.
+     */
+    fun applyFeedReply(postId: String, reply: FeedReply) {
+        val career = _career.value ?: return
+        if (postId in career.feedReplies) return
+        val post = socialFeedPosts(career, _world.value)
+            .firstOrNull { it.id == postId } ?: return
+        val rivalName = post.rivalName
+        var rivalries = career.rivalries
+        var goodwill = career.socialGoodwill
+        var followersDelta = 0
+        when (reply) {
+            FeedReply.RESPECTFUL -> {
+                goodwill += 5
+                followersDelta = 20
+                if (rivalName != null) {
+                    rivalries = updateRivalry(
+                        rivalries,
+                        rivalName,
+                        (badBloodWith(rivalName) - 5).coerceAtLeast(0)
+                    )
+                }
+            }
+            FeedReply.CONFIDENT -> {
+                goodwill += 2
+                followersDelta = 60
+            }
+            FeedReply.TRASH_TALK -> {
+                goodwill -= 5
+                followersDelta = 100
+                if (rivalName != null) {
+                    rivalries = updateRivalry(
+                        rivalries,
+                        rivalName,
+                        (badBloodWith(rivalName) + 10).coerceAtMost(100)
+                    )
+                }
+            }
+            FeedReply.SILENT -> {
+                // Nothing, just marks the post answered.
+            }
+        }
+        _career.value = career.copy(
+            feedReplies = career.feedReplies + postId,
+            socialGoodwill = goodwill.coerceIn(-100, 100),
+            followers = (career.followers + followersDelta).coerceAtLeast(0),
+            rivalries = rivalries
+        )
+        autosave()
+    }
+
+    /**
+     * Milestone 6 (v2): checks the career goals and celebrates any
+     * newly completed ones. Each completed goal is worth +10 legacy,
+     * shown on the Goals screen. The notice goes out after the
+     * autosave so it is not overwritten by the "Autosaved" note.
+     */
+    private fun checkGoals() {
+        val career = _career.value ?: return
+        val goals = careerGoals(career, _world.value)
+        val newlyDone = goals
+            .filter { it.isComplete && it.id !in career.completedGoalIds }
+            .map { it.id }
+        if (newlyDone.isEmpty()) return
+        val titles = goals.filter { it.id in newlyDone }.map { it.title }
+        _career.value = career.copy(
+            completedGoalIds = career.completedGoalIds + newlyDone
+        )
+        autosave()
+        if (titles.size == 1) {
+            showNotice(
+                "🏆 Goal complete: ${titles.first()}! Legacy +10."
+            )
+        } else {
+            showNotice(
+                "🏆 Goals complete: ${titles.joinToString(", ")}! " +
+                    "Legacy +${newlyDone.size * 10}."
+            )
+        }
+    }
+
     /** Sponsors the player can sign right now (followers-gated). */
     fun availableSponsors(): List<Sponsor> {
         val career = _career.value ?: return emptyList()
@@ -1278,11 +2072,20 @@ class GameViewModel : ViewModel() {
         }
     }
 
-    /** Signs a sponsor deal. */
+    /**
+     * Signs a sponsor deal. Goodwill applies at once: a controversial
+     * sponsor costs fans, a good one wins fans. Loyalty starts at
+     * month 0 and builds 5% a month.
+     */
     fun signSponsor(sponsor: Sponsor) {
         val career = _career.value ?: return
         if (career.sponsors.any { it.name == sponsor.name }) return
-        _career.value = career.copy(sponsors = career.sponsors + sponsor)
+        _career.value = career.copy(
+            sponsors = career.sponsors + sponsor,
+            sponsorMonths = career.sponsorMonths + (sponsor.name to 0),
+            followers = (career.followers + sponsor.goodwill * 10)
+                .coerceAtLeast(0)
+        )
     }
 
     /** Retires the fighter. The career stays visible on the dashboard. */
@@ -1583,12 +2386,40 @@ class GameViewModel : ViewModel() {
         }
     }
 
-    // ---------- Milestone 5: file-based saves ----------
+    // ---------- Milestone 5: file-based saves + autosave ----------
+
+    /**
+     * Set once from MainActivity so autosave can write without a Context
+     * being passed into every call.
+     */
+    private var appContext: Context? = null
+
+    fun attach(context: Context) {
+        if (appContext == null) appContext = context.applicationContext
+    }
+
+    /** A short-lived "Saved" / "Autosaved" note the dashboard shows. */
+    private val _saveNotice = MutableStateFlow<String?>(null)
+    val saveNotice: StateFlow<String?> = _saveNotice.asStateFlow()
+
+    fun clearSaveNotice() {
+        _saveNotice.value = null
+    }
+
+    /** Shows a one-off note on the dashboard (e.g. export results). */
+    fun showNotice(text: String) {
+        _saveNotice.value = text
+    }
 
     /** Saves the current career and world into a slot (1-3). */
     fun saveGame(context: Context, slot: Int) {
         val career = _career.value ?: return
-        SaveManager.save(context, slot, career, _world.value)
+        val ok = SaveManager.save(context, slot, career, _world.value)
+        _saveNotice.value = if (ok) {
+            "Saved to Slot $slot"
+        } else {
+            "Save failed — try again"
+        }
     }
 
     /** Loads a slot into the live game. Returns false when empty. */
@@ -1607,9 +2438,73 @@ class GameViewModel : ViewModel() {
         return SaveManager.listSaves(context)
     }
 
+    /** One-line summary of the autosave slot, or null when it is empty. */
+    fun loadAutosaveInfo(context: Context): SaveManager.SaveInfo? {
+        return SaveManager.loadAutosaveInfo(context)
+    }
+
     /** Deletes a save slot. */
     fun deleteSave(context: Context, slot: Int) {
         SaveManager.delete(context, slot)
+    }
+
+    /**
+     * Autosave: writes the live career into the autosave slot (slot 0),
+     * which the title screen offers as Continue. The three manual slots
+     * are never touched. Called after every fight result, after every
+     * Advance Month, and when the app goes to the background. Silent
+     * when there is nothing to save; sets a small "Autosaved" note
+     * when it writes.
+     */
+    fun autosave() {
+        val career = _career.value ?: return
+        val context = appContext ?: return
+        val ok = SaveManager.save(
+            context, SaveManager.AUTOSAVE_SLOT, career, _world.value
+        )
+        if (ok) _saveNotice.value = "✓ Autosaved"
+    }
+
+    /**
+     * Copies the most recent save (manual or autosave) into the cache
+     * so Settings can share it with the player's own apps. Returns
+     * null when there is no save at all.
+     */
+    fun prepareExport(context: Context): Uri? {
+        val latest = (listSaves(context) + listOfNotNull(loadAutosaveInfo(context)))
+            .maxByOrNull { it.savedAt } ?: return null
+        val text = SaveManager.readRaw(context, latest.slot) ?: return null
+        return try {
+            val file = java.io.File(context.cacheDir, "title-chase-save.json")
+            file.writeText(text)
+            FileProvider.getUriForFile(
+                context,
+                "com.titlechase.boxinglegacy.fileprovider",
+                file
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Imports a save file the player picked in Settings. A valid save
+     * lands in the autosave slot, so it shows up as Continue on the
+     * title screen. Returns false for anything that is not a Title
+     * Chase save; nothing is overwritten in that case.
+     */
+    fun importSave(context: Context, uri: Uri): Boolean {
+        val text = try {
+            context.contentResolver.openInputStream(uri)
+                ?.bufferedReader().use { it?.readText() }
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        val ok = SaveManager.importRaw(context, text)
+        if (ok) {
+            _saveNotice.value = "Save imported — use Continue on the title screen"
+        }
+        return ok
     }
 
     /** Rivalries never expire: entries stay forever, heat only moves. */
