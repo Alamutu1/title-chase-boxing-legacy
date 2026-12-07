@@ -38,6 +38,7 @@ import com.titlechase.boxinglegacy.ui.theme.GoldButton
 import com.titlechase.boxinglegacy.ui.theme.MenuButton
 import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
+import com.titlechase.boxinglegacy.ui.theme.ScreenHint
 import com.titlechase.boxinglegacy.ui.theme.SectionHeader
 import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.SectionTitle
@@ -185,6 +186,11 @@ fun FightResultScreen(
             .padding(16.dp)
     ) {
         SectionHeader(section = SectionId.FIGHT, title = resultTitle(outcome))
+        ScreenHint(
+            text = "Look over the result and the scorecards, then carry " +
+                "on, or call for the rematch."
+        )
+        Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = "Month ${career.month}, ${career.year}",
             color = TextSecondary,
@@ -593,6 +599,11 @@ fun InterviewScreen(
             .padding(16.dp)
     ) {
         SectionHeader(section = SectionId.FIGHT, title = "The Winner Speaks")
+        ScreenHint(
+            text = "Pick what to say on the mic, then call out your " +
+                "next opponent if you want one."
+        )
+        Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = "You beat ${opponent.name} by " +
                 "${outcome?.method?.displayName ?: "decision"}. The mic is yours.",
