@@ -42,7 +42,12 @@ fun GoalsScreen(
     val goals = careerGoals(career, world)
     val completed = goals.count { it.isComplete }
 
-    ScreenScaffold(section = SectionId.GOALS, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.GOALS,
+        onBack = onBack,
+        hint = "Chase the goals on this list: every one you finish " +
+            "adds to your legacy."
+    ) {
         SectionHeader(section = SectionId.GOALS, title = "Career Goals")
 
         Spacer(modifier = Modifier.height(16.dp))
