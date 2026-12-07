@@ -13,22 +13,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.titlechase.boxinglegacy.model.InterviewChoice
+import com.titlechase.boxinglegacy.model.callOutBlockedReason
 import com.titlechase.boxinglegacy.state.GameViewModel
+import com.titlechase.boxinglegacy.ui.ArrangeFightScreen
 import com.titlechase.boxinglegacy.ui.BoxingNewsScreen
 import com.titlechase.boxinglegacy.ui.CareerScreen
+import com.titlechase.boxinglegacy.ui.CornerScreen
 import com.titlechase.boxinglegacy.ui.CreationScreen
 import com.titlechase.boxinglegacy.ui.DashboardScreen
+import com.titlechase.boxinglegacy.ui.FightResultScreen
+import com.titlechase.boxinglegacy.ui.InterviewScreen
+import com.titlechase.boxinglegacy.ui.LiveFightScreen
 import com.titlechase.boxinglegacy.ui.MenuDestination
 import com.titlechase.boxinglegacy.ui.MonthSummaryScreen
 import com.titlechase.boxinglegacy.ui.PersonalNewsScreen
 import com.titlechase.boxinglegacy.ui.PlaceholderScreen
 import com.titlechase.boxinglegacy.ui.RankingsScreen
+import com.titlechase.boxinglegacy.ui.StrategyScreen
+import com.titlechase.boxinglegacy.ui.WeighInScreen
 import com.titlechase.boxinglegacy.ui.theme.TitleChaseTheme
 
 /**
- * Milestone 1: boxer creation + dashboard. The game state lives in
- * GameViewModel; navigation is a small state machine. Menu destinations
- * whose screens arrive in later milestones open a placeholder.
+ * Milestone 3: fights wired into the navigation state machine.
+ * Fight flow: Arrange Fight -> Weigh-In -> Strategy -> Live Fight ->
+ * Corner -> Strategy ... -> Result -> Interview -> Dashboard.
  */
 private sealed interface Screen {
     data object Create : Screen
@@ -37,6 +46,13 @@ private sealed interface Screen {
     data object Career : Screen
     data object PersonalNews : Screen
     data object BoxingNews : Screen
+    data object ArrangeFight : Screen
+    data object WeighIn : Screen
+    data object Strategy : Screen
+    data object LiveFight : Screen
+    data object Corner : Screen
+    data object FightResult : Screen
+    data object Interview : Screen
     data class MonthSummary(val summary: com.titlechase.boxinglegacy.model.MonthSummary) : Screen
     data class Placeholder(val destination: MenuDestination) : Screen
 }
@@ -58,6 +74,8 @@ class MainActivity : ComponentActivity() {
 private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
     val career by viewModel.career.collectAsState()
     val world by viewModel.world.collectAsState()
+    val fightSession by viewModel.fightSession.collectAsState()
+    val preselected by viewModel.preselectedOpponent.collectAsState()
     var screen by remember { mutableStateOf<Screen>(Screen.Create) }
 
     val currentCareer = career
@@ -111,6 +129,139 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                 onContinue = { screen = Screen.Dashboard }
             )
         }
+        screen is Screen.ArrangeFight -> {
+            ArrangeFightScreen(
+                career = currentCareer,
+                opponents = viewModel.availableOpponents(),
+                playerRating = viewModel.playerRating(),
+                preselectedName = preselected,
+                badBloodOf = { name -> viewModel.badBloodWith(name) },
+                onAgree = { opponent ->
+                    viewModel.scheduleFight(opponent)
+                    screen = Screen.WeighIn
+                },
+                onBack = { screen = Screen.Dashboard }
+            )
+        }
+        screen is Screen.WeighIn -> {
+            val session = fightSession
+            if (session == null) {
+                screen = Screen.Dashboard
+            } else {
+                WeighInScreen(
+                    career = currentCareer,
+                    session = session,
+                    difficulty = currentCareer.difficulty,
+                    onChoice = { choice -> viewModel.applyWeighIn(choice) },
+                    onContinue = { screen = Screen.Strategy },
+                    onCancel = {
+                        viewModel.cancelFight()
+                        screen = Screen.Dashboard
+                    }
+                )
+            }
+        }
+        screen is Screen.Strategy -> {
+            val session = fightSession
+            if (session == null) {
+                screen = Screen.Dashboard
+            } else {
+                StrategyScreen(
+                    career = currentCareer,
+                    session = session,
+                    onStrategy = { strategy ->
+                        viewModel.playRound(strategy)
+                        screen = Screen.LiveFight
+                    },
+                    onBack = { screen = Screen.Dashboard }
+                )
+            }
+        }
+        screen is Screen.LiveFight -> {
+            val session = fightSession
+            if (session == null) {
+                screen = Screen.Dashboard
+            } else {
+                LiveFightScreen(
+                    session = session,
+                    playerName = currentCareer.fighter.name,
+                    onRoundFinished = {
+                        if (session.outcome != null) {
+                            viewModel.finishFight()
+                            screen = Screen.FightResult
+                        } else {
+                            screen = Screen.Corner
+                        }
+                    }
+                )
+            }
+        }
+        screen is Screen.Corner -> {
+            val session = fightSession
+            if (session == null) {
+                screen = Screen.Dashboard
+            } else {
+                CornerScreen(
+                    session = session,
+                    onCorner = { choice ->
+                        viewModel.applyCorner(choice)
+                        screen = Screen.Strategy
+                    }
+                )
+            }
+        }
+        screen is Screen.FightResult -> {
+            val session = fightSession
+            val outcome = session?.outcome
+            if (session == null || outcome == null) {
+                screen = Screen.Dashboard
+            } else {
+                FightResultScreen(
+                    career = currentCareer,
+                    outcome = outcome,
+                    session = session,
+                    onContinue = {
+                        if (outcome.playerWon && !outcome.draw) {
+                            screen = Screen.Interview
+                        } else {
+                            viewModel.clearFight()
+                            screen = Screen.Dashboard
+                        }
+                    }
+                )
+            }
+        }
+        screen is Screen.Interview -> {
+            val session = fightSession
+            if (session == null) {
+                screen = Screen.Dashboard
+            } else {
+                InterviewScreen(
+                    career = currentCareer,
+                    session = session,
+                    callOutOptions = viewModel.availableOpponents().map { opponent ->
+                        opponent to callOutBlockedReason(
+                            currentCareer.rank, opponent.rank
+                        )
+                    },
+                    onInterview = { choice ->
+                        viewModel.applyInterview(choice)
+                        viewModel.clearFight()
+                        screen = Screen.Dashboard
+                    },
+                    onCallOut = { opponent ->
+                        viewModel.applyInterview(InterviewChoice.CALL_OUT)
+                        viewModel.callOut(opponent)
+                        viewModel.clearFight()
+                        screen = Screen.ArrangeFight
+                    },
+                    onSkip = {
+                        viewModel.clearFight()
+                        screen = Screen.Dashboard
+                    }
+                )
+            }
+        }
         else -> {
             DashboardScreen(
                 career = currentCareer,
@@ -121,6 +272,7 @@ private fun TitleChaseApp(viewModel: GameViewModel = viewModel()) {
                         MenuDestination.BOXING_NEWS -> Screen.BoxingNews
                         MenuDestination.RANKINGS -> Screen.Rankings
                         MenuDestination.ADVANCE_MONTH -> Screen.MonthSummary(viewModel.advanceMonth())
+                        MenuDestination.ARRANGE_FIGHT -> Screen.ArrangeFight
                         else -> Screen.Placeholder(destination)
                     }
                 },
