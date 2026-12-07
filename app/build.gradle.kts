@@ -45,6 +45,7 @@ android {
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseKeystoreFile
+                storeType = "pkcs12"
                 storePassword =
                     releaseProp("release.keystore.storePassword", "KEYSTORE_PASSWORD")
                 keyAlias =
