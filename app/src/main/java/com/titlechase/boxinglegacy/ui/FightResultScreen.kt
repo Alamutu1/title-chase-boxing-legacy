@@ -227,6 +227,7 @@ fun FightResultScreen(
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 val stats = outcome.stats
+                @Composable
                 fun compuRow(
                     label: String,
                     playerValue: String,
