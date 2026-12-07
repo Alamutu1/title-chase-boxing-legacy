@@ -40,6 +40,7 @@ import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
 import com.titlechase.boxinglegacy.ui.theme.OswaldFamily
+import com.titlechase.boxinglegacy.ui.theme.ScreenHint
 import com.titlechase.boxinglegacy.ui.theme.SectionCard
 import com.titlechase.boxinglegacy.ui.theme.SectionHeader
 import com.titlechase.boxinglegacy.ui.theme.SectionId
@@ -90,6 +91,13 @@ fun CareerScreen(
                 .padding(16.dp)
         ) {
             SectionHeader(section = SectionId.DASHBOARD, title = "Career")
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            ScreenHint(
+                text = "Switch between the tabs to check your upcoming " +
+                    "fights, your full record book, and your rivals."
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
