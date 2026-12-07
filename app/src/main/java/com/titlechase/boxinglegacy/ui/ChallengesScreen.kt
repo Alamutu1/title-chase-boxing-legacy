@@ -60,7 +60,12 @@ fun ChallengesScreen(
 ) {
     val challenges = career.challenges
 
-    ScreenScaffold(section = SectionId.FIGHT, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.FIGHT,
+        onBack = onBack,
+        hint = "Answer every challenge: accept to book the fight, " +
+            "decline if it is not worth it, or push for a bigger purse."
+    ) {
         SectionHeader(section = SectionId.FIGHT, title = "Challenges")
 
         Spacer(modifier = Modifier.height(16.dp))
