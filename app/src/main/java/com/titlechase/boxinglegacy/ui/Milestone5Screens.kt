@@ -63,9 +63,10 @@ private fun M5Column(
     section: SectionId,
     title: String,
     onBack: () -> Unit,
+    hint: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    ScreenScaffold(section = section, onBack = onBack) {
+    ScreenScaffold(section = section, onBack = onBack, hint = hint) {
         SectionHeader(section = section, title = title)
         Spacer(modifier = Modifier.height(16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -122,7 +123,13 @@ fun CompetitionsScreen(
     val nextTournamentBout = career.scheduledFights
         .filter { it.tournamentTag != null }
         .minByOrNull { it.monthKey() }
-    M5Column(section = SectionId.COMPETITIONS, title = "Competitions", onBack = onBack) {
+    M5Column(
+        section = SectionId.COMPETITIONS,
+        title = "Competitions",
+        onBack = onBack,
+        hint = "Enter one competition a month, and win your way " +
+            "through it to lift the title."
+    ) {
         Text(
             text = "The belts run all year. The Knockout Cup runs " +
                 "January to March, the Champions Tournament May to July, " +
@@ -384,7 +391,13 @@ fun DynastyScreen(
 ) {
     val score = legacyScore(career)
     val hof = score >= HALL_OF_FAME_THRESHOLD
-    M5Column(section = SectionId.DYNASTY, title = "Dynasty & Legacy", onBack = onBack) {
+    M5Column(
+        section = SectionId.DYNASTY,
+        title = "Dynasty & Legacy",
+        onBack = onBack,
+        hint = "Check what your career adds up to so far, and choose " +
+            "what happens when you hang up the gloves."
+    ) {
         InfoCard(
             "LEGACY SCORE",
             listOf(
@@ -463,7 +476,13 @@ fun SavesScreen(
     onDelete: (Int) -> Unit,
     onBack: () -> Unit
 ) {
-    M5Column(section = SectionId.SAVES, title = "Save / Load", onBack = onBack) {
+    M5Column(
+        section = SectionId.SAVES,
+        title = "Save / Load",
+        onBack = onBack,
+        hint = "Save before a big fight, and load a save any time " +
+            "you want to go back."
+    ) {
         Text(
             text = "Three save slots on the phone. Save before a big " +
                 "fight, load it back if the night goes wrong.",
@@ -554,7 +573,13 @@ fun AmateurScreen(
     val amateur = career.amateur
     val olympicsOpen = amateur.phaseActive && career.month == 8 &&
         career.year % 4 == 0
-    M5Column(section = SectionId.AMATEUR, title = "Amateur Career", onBack = onBack) {
+    M5Column(
+        section = SectionId.AMATEUR,
+        title = "Amateur Career",
+        onBack = onBack,
+        hint = "Pick a training focus for your next amateur bout, and " +
+            "keep an eye out for the Olympics."
+    ) {
         Text(
             text = "Every career starts as an amateur. Fight up to 5 " +
                 "bouts before turning pro — each bout trains one skill. " +
@@ -633,7 +658,13 @@ fun RingWalkScreen(
 ) {
     var music by remember { mutableStateOf(career.entranceMusic) }
     var style by remember { mutableStateOf(career.entranceStyle) }
-    M5Column(section = SectionId.RING_WALK, title = "Ring Walk", onBack = onBack) {
+    M5Column(
+        section = SectionId.RING_WALK,
+        title = "Ring Walk",
+        onBack = onBack,
+        hint = "Pick your entrance style and music, then save it " +
+            "before your next big night."
+    ) {
         Text(
             text = "How you walk to the ring matters. A showman with a " +
                 "big crowd behind him hits harder in round 1 — and a " +
@@ -682,7 +713,13 @@ fun StableScreen(
     onBack: () -> Unit
 ) {
     var message by remember { mutableStateOf<String?>(null) }
-    M5Column(section = SectionId.STABLE, title = "My Stable", onBack = onBack) {
+    M5Column(
+        section = SectionId.STABLE,
+        title = "My Stable",
+        onBack = onBack,
+        hint = "Sign young fighters to your stable, and take a cut " +
+            "when they win."
+    ) {
         Text(
             text = "Sign up to 3 young fighters. They fight once a " +
                 "month and you take a cut of their purse when they win. " +
@@ -777,7 +814,13 @@ fun PromoterScreen(
     onLeave: () -> Unit,
     onBack: () -> Unit
 ) {
-    M5Column(section = SectionId.PROMOTER, title = "Promoter", onBack = onBack) {
+    M5Column(
+        section = SectionId.PROMOTER,
+        title = "Promoter",
+        onBack = onBack,
+        hint = "Compare the promoters on offer, and sign with the one " +
+            "whose cut is worth the bigger purses."
+    ) {
         Text(
             text = "A promoter gets you the big fights and boosts your " +
                 "purse — and takes a cut of every purse. With a " +
