@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,7 +14,7 @@ plugins {
 //   release.keystore.storePassword / KEYSTORE_PASSWORD
 //   release.keystore.keyPassword / KEY_PASSWORD
 // Passwords never live in this file or in the repo.
-val keystoreProps = java.util.Properties()
+val keystoreProps = Properties()
 val localPropsFile = rootProject.file("local.properties")
 if (localPropsFile.exists()) {
     localPropsFile.inputStream().use { keystoreProps.load(it) }
