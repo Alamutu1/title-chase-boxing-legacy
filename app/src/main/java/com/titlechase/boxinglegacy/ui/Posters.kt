@@ -86,6 +86,7 @@ private fun PosterCard(poster: FightPoster) {
             Text(
                 text = when (poster.kind) {
                     "TITLE" -> "CHAMPIONSHIP FIGHT"
+                    "FINAL" -> "TOURNAMENT FINAL"
                     else -> "GRUDGE FIGHT"
                 },
                 color = SectionId.POSTERS.accent,
