@@ -60,7 +60,12 @@ fun TrainingCampScreen(
     var result by remember { mutableStateOf<CampResult?>(null) }
     var drillStage by remember { mutableStateOf(DrillStage.NONE) }
 
-    ScreenScaffold(section = SectionId.TRAINING, onBack = onBack) {
+    ScreenScaffold(
+        section = SectionId.TRAINING,
+        onBack = onBack,
+        hint = "Choose a focus and a camp length, then work through " +
+            "each week to get ready for your next fight."
+    ) {
         SectionHeader(section = SectionId.TRAINING, title = "Training Camp")
 
         Spacer(modifier = Modifier.height(16.dp))
