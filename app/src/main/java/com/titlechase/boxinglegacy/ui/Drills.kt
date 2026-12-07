@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.NavySurface
 import com.titlechase.boxinglegacy.ui.theme.NavySurfaceLight
+import com.titlechase.boxinglegacy.ui.theme.ScreenHint
 import com.titlechase.boxinglegacy.ui.theme.SectionButton
 import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
@@ -73,6 +74,11 @@ fun DrillPicker(
     onSkip: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        ScreenHint(
+            text = "Pick a drill to sharpen your camp, or skip and " +
+                "take the standard bonus."
+        )
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = "🥊 Before camp: run a drill",
             color = Gold,
