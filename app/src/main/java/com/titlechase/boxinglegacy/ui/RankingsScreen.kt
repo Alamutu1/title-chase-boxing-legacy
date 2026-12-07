@@ -2,6 +2,7 @@ package com.titlechase.boxinglegacy.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.data.flagEmoji
 import com.titlechase.boxinglegacy.model.BeltOrg
+import com.titlechase.boxinglegacy.model.Fighter
 import com.titlechase.boxinglegacy.model.RosterFighter
 import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.ui.theme.Gold
@@ -203,11 +205,13 @@ private fun FighterRow(
 }
 
 /** One record category: a gold header and the top 5 rows.
- * Tapping a row opens that fighter's profile. */
+ * Tapping a row opens that fighter's profile. v2.1: the player's
+ * own row is highlighted with a gold border and a YOU tag. */
 @Composable
 private fun RecordsSection(
     title: String,
     rows: List<Pair<RosterFighter, String>>,
+    playerName: String = "",
     onOpenFighter: (String) -> Unit = {}
 ) {
     if (rows.isEmpty()) return
@@ -215,6 +219,7 @@ private fun RecordsSection(
     Spacer(modifier = Modifier.height(8.dp))
     for ((place, pair) in rows.withIndex()) {
         val (fighter, value) = pair
+        val isPlayer = playerName.isNotBlank() && fighter.name == playerName
         val medal = when (place) {
             0 -> "🥇"
             1 -> "🥈"
@@ -229,8 +234,23 @@ private fun RecordsSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    if (isPlayer) {
+                        Color(0x33FFD700)
+                    } else {
+                        Color.Transparent
+                    },
+                    RoundedCornerShape(8.dp)
+                )
+                .then(
+                    if (isPlayer) {
+                        Modifier.border(2.dp, Gold, RoundedCornerShape(8.dp))
+                    } else {
+                        Modifier
+                    }
+                )
                 .clickable { onOpenFighter(fighter.name) }
-                .padding(vertical = 4.dp),
+                .padding(vertical = 4.dp, horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -244,12 +264,33 @@ private fun RecordsSection(
                 modifier = Modifier.padding(end = 8.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = fighter.name,
-                    color = if (place < 3) Gold else TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = fighter.name,
+                        color = if (place < 3 || isPlayer) {
+                            Gold
+                        } else {
+                            TextPrimary
+                        },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (isPlayer) {
+                        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+                        Box(
+                            modifier = Modifier
+                                .background(Gold, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "YOU",
+                                color = Color.Black,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = record + if (fighter.retired) " (ret)" else "",
                     color = TextSecondary,
@@ -279,6 +320,9 @@ fun RankingsScreen(
     world: WorldState,
     playerName: String,
     playerRank: Int,
+    /** v2.1: the player's fighter, so his own row can appear in
+     * the Records tab (he is not part of the world roster). */
+    playerFighter: Fighter? = null,
     onOpenFighter: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -414,81 +458,113 @@ fun RankingsScreen(
                 // Categories the original has but our data cannot
                 // support (longest reigns, title-fight counts, fastest
                 // stoppage, career earnings) stay hidden, never faked.
+                // v2.1: the player joins the pool as his own row, so
+                // a #1 of his is visible and highlighted with YOU.
+                val playerRoster = playerFighter?.let { pf ->
+                    RosterFighter(
+                        name = pf.name,
+                        nickname = pf.nickname,
+                        country = pf.country,
+                        countryCode = pf.countryCode,
+                        birthYear = world.year - pf.age,
+                        peakStart = world.year - pf.age + 20,
+                        peakEnd = world.year - pf.age + 35,
+                        style = pf.style,
+                        stance = pf.stance,
+                        recordKnown = false,
+                        orgs = emptyList(),
+                        rating = 50,
+                        wins = pf.record.wins,
+                        losses = pf.record.losses,
+                        draws = pf.record.draws,
+                        kos = pf.record.kos,
+                        retired = false,
+                        hallOfFame = false
+                    )
+                }
+                val recordPool = world.fighters + listOfNotNull(playerRoster)
                 RecordsSection(
                     title = "🥊 Most Career Wins",
-                    rows = ranked.sortedByDescending { (_, f) -> f.wins }
+                    rows = recordPool.sortedByDescending { it.wins }
                         .take(5)
-                        .map { (_, f) -> f to "${f.wins} wins" },
+                        .map { it to "${it.wins} wins" },
+                    playerName = playerName,
                     onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "💥 Most Career Knockouts",
-                    rows = ranked.sortedByDescending { (_, f) -> f.kos }
+                    rows = recordPool.sortedByDescending { it.kos }
                         .take(5)
-                        .map { (_, f) -> f to "${f.kos} KOs" },
+                        .map { it to "${it.kos} KOs" },
+                    playerName = playerName,
                     onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "🎯 Highest KO Percentage (min 10W)",
-                    rows = ranked.filter { (_, f) -> f.wins >= 10 }
-                        .sortedByDescending { (_, f) ->
+                    rows = recordPool.filter { it.wins >= 10 }
+                        .sortedByDescending { f ->
                             f.kos.toDouble() / f.wins
                         }
                         .take(5)
-                        .map { (_, f) ->
+                        .map { f ->
                             val pct = (f.kos * 100 / f.wins)
                             f to "$pct%"
                         },
+                    playerName = playerName,
                     onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "📋 Most Career Fights",
-                    rows = ranked.sortedByDescending { (_, f) ->
+                    rows = recordPool.sortedByDescending { f ->
                         f.wins + f.losses + f.draws
                     }
                         .take(5)
-                        .map { (_, f) ->
+                        .map { f ->
                             f to "${f.wins + f.losses + f.draws} fights"
                         },
+                    playerName = playerName,
                     onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "📈 Best Win Percentage (min 15F)",
-                    rows = ranked.filter { (_, f) ->
+                    rows = recordPool.filter { f ->
                         f.wins + f.losses + f.draws >= 15
                     }
-                        .sortedByDescending { (_, f) ->
+                        .sortedByDescending { f ->
                             f.wins.toDouble() /
                                 (f.wins + f.losses + f.draws)
                         }
                         .take(5)
-                        .map { (_, f) ->
+                        .map { f ->
                             val total = f.wins + f.losses + f.draws
                             val pct = f.wins * 100 / total
                             f to "$pct% (${f.wins}-$total)"
                         },
+                    playerName = playerName,
                     onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "🏆 Retired with Fewest Defeats (min 30F, 25W)",
-                    rows = ranked.filter { (_, f) ->
+                    rows = recordPool.filter { f ->
                         f.retired &&
                             f.wins + f.losses + f.draws >= 30 &&
                             f.wins >= 25
                     }
-                        .sortedBy { (_, f) -> f.losses }
+                        .sortedBy { f -> f.losses }
                         .take(5)
-                        .map { (_, f) -> f to "${f.wins}-${f.losses}" },
+                        .map { f -> f to "${f.wins}-${f.losses}" },
+                    playerName = playerName,
                     onOpenFighter = onOpenFighter
                 )
                 RecordsSection(
                     title = "👴 Oldest Active Boxer",
-                    rows = ranked.filter { (_, f) -> !f.retired }
-                        .sortedByDescending { (_, f) -> world.year - f.birthYear }
+                    rows = recordPool.filter { f -> !f.retired }
+                        .sortedByDescending { f -> world.year - f.birthYear }
                         .take(5)
-                        .map { (_, f) ->
+                        .map { f ->
                             f to "Age ${world.year - f.birthYear}"
                         },
+                    playerName = playerName,
                     onOpenFighter = onOpenFighter
                 )
             }
