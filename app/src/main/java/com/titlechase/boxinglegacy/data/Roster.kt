@@ -502,3 +502,120 @@ fun buildRoster(): List<RosterFighter> {
 
 /** The processed roster: sorted by rating descending, belts and records applied. */
 val ROSTER: List<RosterFighter> = buildRoster()
+
+// ---------------------------------------------------------------------------
+// Living world: new prospects
+//
+// Every January the division gains a handful of debutants to replace the
+// men who retired. Prospects are invented fighters (0-0, aged 18-21) in
+// the same shape as the 240 generated roster entries: a plain first +
+// last name, a home country, a style, a peak a few years out. Names are
+// drawn from common first/last-name pools and never reuse a name the
+// division has ever had, retired or active, so history stays clean.
+// ---------------------------------------------------------------------------
+
+private val PROSPECT_FIRST_NAMES: List<String> = listOf(
+    "James", "John", "Robert", "Michael", "William", "David", "Richard",
+    "Charles", "Joseph", "Thomas", "Daniel", "Matthew", "Anthony", "Mark",
+    "Donald", "Steven", "Paul", "Andrew", "Kenneth", "Kevin", "Brian",
+    "George", "Edward", "Ronald", "Timothy", "Jason", "Jeffrey", "Ryan",
+    "Jacob", "Gary", "Nicholas", "Eric", "Jonathan", "Stephen", "Larry",
+    "Justin", "Scott", "Brandon", "Benjamin", "Samuel", "Frank", "Raymond",
+    "Gregory", "Jack", "Patrick", "Alexander", "Jerry", "Tyler", "Aaron",
+    "Jose", "Nathan", "Adam", "Henry", "Douglas", "Zachary", "Kyle",
+    "Walter", "Harold", "Carl", "Arthur", "Gerald", "Roger"
+)
+
+private val PROSPECT_LAST_NAMES: List<String> = listOf(
+    "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller",
+    "Davis", "Rodriguez", "Martinez", "Hernandez", "Lopez", "Gonzalez",
+    "Wilson", "Anderson", "Thomas", "Taylor", "Moore", "Jackson", "Martin",
+    "Lee", "Perez", "Thompson", "White", "Harris", "Sanchez", "Clark",
+    "Ramirez", "Lewis", "Robinson", "Walker", "Young", "Allen", "King",
+    "Wright", "Scott", "Torres", "Nguyen", "Hill", "Flores", "Green",
+    "Adams", "Nelson", "Baker", "Hall", "Rivera", "Campbell", "Mitchell",
+    "Carter", "Roberts", "Gomez", "Phillips", "Evans", "Turner", "Diaz",
+    "Parker", "Cruz", "Edwards", "Collins", "Reyes", "Stewart", "Morris",
+    "Morales", "Murphy", "Cook", "Rogers", "Gutierrez", "Ortiz", "Morgan",
+    "Cooper", "Peterson", "Bailey", "Reed", "Kelly", "Howard", "Ramos",
+    "Kim", "Cox", "Ward", "Richardson", "Watson", "Brooks", "Chavez",
+    "Wood", "James", "Bennett", "Gray", "Mendoza", "Ruiz", "Hughes"
+)
+
+private val PROSPECT_NICKNAMES: List<String> = listOf(
+    "", "", "", "", "", "Kid", "The Hammer", "The Bull", "Slick",
+    "Big Man", "The Rock", "Lightning", "The Tank", "The Cobra"
+)
+
+/** Home countries for prospects: (country, code). Weighted by the
+ * roster's own spread — mostly the US and the UK, with the rest of
+ * the boxing world mixed in. */
+private val PROSPECT_COUNTRIES: List<Pair<String, String>> = listOf(
+    "United States" to "US", "United States" to "US", "United States" to "US",
+    "United States" to "US", "United States" to "US", "United States" to "US",
+    "United Kingdom" to "GB", "United Kingdom" to "GB", "United Kingdom" to "GB",
+    "Mexico" to "MX", "Canada" to "CA", "Ireland" to "IE", "Germany" to "DE",
+    "France" to "FR", "Italy" to "IT", "Poland" to "PL", "Russia" to "RU",
+    "Ukraine" to "UA", "Nigeria" to "NG", "Ghana" to "GH", "Jamaica" to "JM",
+    "Cuba" to "CU", "Puerto Rico" to "PR", "Argentina" to "AR",
+    "Brazil" to "BR", "South Africa" to "ZA", "Australia" to "AU",
+    "New Zealand" to "NZ", "Sweden" to "SE", "Spain" to "ES",
+    "Japan" to "JP", "Philippines" to "PH", "Turkey" to "TR",
+    "Croatia" to "HR", "Denmark" to "DK", "Netherlands" to "NL"
+)
+
+/**
+ * Builds one debutant for [debutYear]: aged 18-21, 0-0, rated 58-68 so
+ * he enters at the bottom of the rankings, with his peak 3-5 years
+ * out and ending 9-15 years after it starts. The name is drawn until
+ * one is found that [usedNames] has never held; with 60 x 80 name
+ * combinations that never takes more than a couple of tries.
+ */
+fun generateProspect(
+    random: Random,
+    debutYear: Int,
+    usedNames: Set<String>
+): RosterFighter {
+    var name = ""
+    var tries = 0
+    while (name.isEmpty() && tries < 200) {
+        tries++
+        val candidate =
+            "${PROSPECT_FIRST_NAMES.random(random)} ${PROSPECT_LAST_NAMES.random(random)}"
+        if (candidate !in usedNames) name = candidate
+    }
+    if (name.isEmpty()) {
+        // 60 x 80 combinations makes this unreachable in practice; the
+        // year suffix only guarantees uniqueness if it ever happens.
+        name = "${PROSPECT_FIRST_NAMES.random(random)} " +
+            "${PROSPECT_LAST_NAMES.random(random)} ($debutYear)"
+    }
+    val age = random.nextInt(18, 22)
+    val (country, code) = PROSPECT_COUNTRIES.random(random)
+    val peakStart = debutYear + random.nextInt(3, 6)
+    val peakEnd = peakStart + random.nextInt(9, 16)
+    return RosterFighter(
+        name = name,
+        nickname = PROSPECT_NICKNAMES.random(random),
+        country = country,
+        countryCode = code,
+        birthYear = debutYear - age,
+        style = listOf(
+            Style.BOXER_PUNCHER, Style.SLUGGER,
+            Style.COUNTER_PUNCHER, Style.OUT_BOXER
+        ).random(random),
+        stance = if (random.nextDouble() < 0.85) Stance.ORTHODOX else Stance.SOUTHPAW,
+        peakStart = peakStart,
+        peakEnd = peakEnd,
+        wins = 0,
+        losses = 0,
+        draws = 0,
+        kos = 0,
+        recordKnown = false,
+        rating = random.nextInt(58, 69),
+        orgs = regionalOrgs(country),
+        retired = false,
+        hallOfFame = false,
+        consecutiveLosses = 0
+    )
+}
