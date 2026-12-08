@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import com.titlechase.boxinglegacy.ui.GoalsScreen
 import com.titlechase.boxinglegacy.ui.ImpromptuInterviewScreen
 import com.titlechase.boxinglegacy.ui.InterviewScreen
 import com.titlechase.boxinglegacy.ui.LiveFightScreen
+import com.titlechase.boxinglegacy.ui.RoundBreakScreen
 import com.titlechase.boxinglegacy.ui.MenuDestination
 import com.titlechase.boxinglegacy.ui.MonthSummaryScreen
 import com.titlechase.boxinglegacy.ui.PersonalNewsScreen
@@ -100,7 +102,8 @@ import com.titlechase.boxinglegacy.ui.theme.initOswaldFamily
  * never forced to create a new career.
  *
  * Fight flow: Arrange Fight -> Weigh-In -> Strategy -> Live Fight ->
- * Corner -> Strategy ... -> Result -> Interview -> Dashboard.
+ * Round Break -> Corner -> Strategy ... -> Result -> Interview ->
+ * Dashboard.
  */
 private sealed interface Screen {
     data object Create : Screen
@@ -118,6 +121,7 @@ private sealed interface Screen {
     data object WeighIn : Screen
     data object Strategy : Screen
     data object LiveFight : Screen
+    data object RoundBreak : Screen
     data object Corner : Screen
     data object FightResult : Screen
     data object Interview : Screen
@@ -447,6 +451,7 @@ private fun MainScreens(
         screen !is Screen.WeighIn &&
         screen !is Screen.Strategy &&
         screen !is Screen.LiveFight &&
+        screen !is Screen.RoundBreak &&
         screen !is Screen.Corner &&
         screen !is Screen.FightResult &&
         screen !is Screen.Interview &&
@@ -467,6 +472,12 @@ private fun MainScreens(
             )
         }
         Box(modifier = Modifier.weight(1f)) {
+    // v2.3 item 53 (top-10 crash hunt): every null-state redirect
+    // in the screens below goes through LaunchedEffect, never a
+    // bare onScreenChange during composition. Mutating navigation
+    // state while composing can crash or loop recomposition — the
+    // redirect fires as a side effect after the frame commits,
+    // with the same destination and condition as before.
     when {
         // Saves is reachable with no career in memory: a returning
         // player with a save is never forced to create a new career.
@@ -585,6 +596,8 @@ private fun MainScreens(
             CompetitionsScreen(
                 career = currentCareer,
                 world = world,
+                roadmap = viewModel.championshipRoadmap(),
+                brackets = viewModel.competitionBrackets(),
                 onBack = { onScreenChange(Screen.Dashboard) },
                 onEnterCup = { viewModel.enterCup() },
                 onAcceptTournament = { viewModel.acceptTournamentInvite() },
@@ -779,6 +792,9 @@ private fun MainScreens(
                 career = currentCareer,
                 opponentStyle = nextFight?.opponentStyle
                     ?: fightSession?.opponent?.style,
+                onPreviewGains = { focus, length, sparring ->
+                    viewModel.previewCampGains(focus, length, sparring)
+                },
                 onRunCamp = { focus, length, sparring, drillScore ->
                     viewModel.runTrainingCamp(
                         focus, length, sparring, drillScore
@@ -814,6 +830,8 @@ private fun MainScreens(
                 onSellHome = { viewModel.sellHome() },
                 onBuyLuxury = { id -> viewModel.buyLuxury(id) },
                 onSellLuxury = { id -> viewModel.sellLuxury(id) },
+                onBuyBigBuy = { id -> viewModel.buyBigBuy(id) },
+                onSellBigBuy = { id -> viewModel.sellBigBuy(id) },
                 onFamilyTime = { viewModel.familyTime() },
                 onSendMoneyHome = { amount ->
                     viewModel.sendMoneyHome(amount)
@@ -877,7 +895,11 @@ private fun MainScreens(
                     )
                 }
                 else -> {
-                    onScreenChange(Screen.Dashboard)
+                    // v2.3 item 53: redirect in a side effect, never
+                    // during composition.
+                    LaunchedEffect(Unit) {
+                        onScreenChange(Screen.Dashboard)
+                    }
                 }
             }
         }
@@ -910,13 +932,19 @@ private fun MainScreens(
             val fight = (screen as Screen.FightDetail).fight
             val opponent = viewModel.opponentForScheduled(fight)
             if (opponent == null) {
-                onScreenChange(Screen.Dashboard)
+                // v2.3 item 53: redirect in a side effect, never
+                // during composition.
+                LaunchedEffect(Unit) {
+                    onScreenChange(Screen.Dashboard)
+                }
             } else {
                 FightDetailScreen(
                     career = currentCareer,
                     fight = fight,
                     opponent = opponent,
                     badBlood = viewModel.badBloodWith(fight.opponentName),
+                    matchup = viewModel.styleMatchup(opponent),
+                    checklist = viewModel.fightChecklist(fight, opponent),
                     onScouting = {
                         onScreenChange(Screen.Scouting(fight))
                     },
@@ -945,7 +973,11 @@ private fun MainScreens(
             val fight = (screen as Screen.Scouting).fight
             val opponent = viewModel.opponentForScheduled(fight)
             if (opponent == null) {
-                onScreenChange(Screen.Dashboard)
+                // v2.3 item 53: redirect in a side effect, never
+                // during composition.
+                LaunchedEffect(Unit) {
+                    onScreenChange(Screen.Dashboard)
+                }
             } else {
                 ScoutingScreen(
                     career = currentCareer,
@@ -960,7 +992,11 @@ private fun MainScreens(
         screen is Screen.WeighIn -> {
             val session = fightSession
             if (session == null) {
-                onScreenChange(Screen.Dashboard)
+                // v2.3 item 53: redirect in a side effect, never
+                // during composition.
+                LaunchedEffect(Unit) {
+                    onScreenChange(Screen.Dashboard)
+                }
             } else {
                 WeighInScreen(
                     career = currentCareer,
@@ -978,7 +1014,11 @@ private fun MainScreens(
         screen is Screen.Strategy -> {
             val session = fightSession
             if (session == null) {
-                onScreenChange(Screen.Dashboard)
+                // v2.3 item 53: redirect in a side effect, never
+                // during composition.
+                LaunchedEffect(Unit) {
+                    onScreenChange(Screen.Dashboard)
+                }
             } else {
                 StrategyScreen(
                     career = currentCareer,
@@ -994,7 +1034,11 @@ private fun MainScreens(
         screen is Screen.LiveFight -> {
             val session = fightSession
             if (session == null) {
-                onScreenChange(Screen.Dashboard)
+                // v2.3 item 53: redirect in a side effect, never
+                // during composition.
+                LaunchedEffect(Unit) {
+                    onScreenChange(Screen.Dashboard)
+                }
             } else {
                 LiveFightScreen(
                     session = session,
@@ -1007,16 +1051,42 @@ private fun MainScreens(
                             viewModel.finishFight()
                             onScreenChange(Screen.FightResult)
                         } else {
-                            onScreenChange(Screen.Corner)
+                            // v2.3 idea 1: between rounds the player
+                            // picks the next round's plan first.
+                            onScreenChange(Screen.RoundBreak)
                         }
                     }
+                )
+            }
+        }
+        screen is Screen.RoundBreak -> {
+            val session = fightSession
+            if (session == null) {
+                // v2.3 item 53: redirect in a side effect, never
+                // during composition.
+                LaunchedEffect(Unit) {
+                    onScreenChange(Screen.Dashboard)
+                }
+            } else {
+                RoundBreakScreen(
+                    session = session,
+                    playerName = currentCareer.fighter.name,
+                    onPlanChosen = { plan ->
+                        viewModel.applyRoundPlan(plan)
+                        onScreenChange(Screen.Corner)
+                    },
+                    onNoChange = { onScreenChange(Screen.Corner) }
                 )
             }
         }
         screen is Screen.Corner -> {
             val session = fightSession
             if (session == null) {
-                onScreenChange(Screen.Dashboard)
+                // v2.3 item 53: redirect in a side effect, never
+                // during composition.
+                LaunchedEffect(Unit) {
+                    onScreenChange(Screen.Dashboard)
+                }
             } else {
                 CornerScreen(
                     session = session,
@@ -1032,7 +1102,11 @@ private fun MainScreens(
             val session = fightSession
             val outcome = session?.outcome
             if (session == null || outcome == null) {
-                onScreenChange(Screen.Dashboard)
+                // v2.3 item 53: redirect in a side effect, never
+                // during composition.
+                LaunchedEffect(Unit) {
+                    onScreenChange(Screen.Dashboard)
+                }
             } else {
                 FightResultScreen(
                     career = currentCareer,
@@ -1047,11 +1121,11 @@ private fun MainScreens(
                         }
                     },
                     onRematch = {
-                        // Robbery rematch: heat rises, the opponent is
-                        // pre-selected, and Arrange Fight opens on him.
-                        viewModel.demandRematch(session.opponent.name)
+                        // v2.3 idea 8: the rematch is booked right
+                        // here — no preselect, no extra screen.
+                        viewModel.scheduleRematch(session.opponent.name)
                         viewModel.clearFight()
-                        onScreenChange(Screen.ArrangeFight)
+                        onScreenChange(Screen.Dashboard)
                     }
                 )
             }
@@ -1059,7 +1133,11 @@ private fun MainScreens(
         screen is Screen.Interview -> {
             val session = fightSession
             if (session == null) {
-                onScreenChange(Screen.Dashboard)
+                // v2.3 item 53: redirect in a side effect, never
+                // during composition.
+                LaunchedEffect(Unit) {
+                    onScreenChange(Screen.Dashboard)
+                }
             } else {
                 InterviewScreen(
                     career = currentCareer,
@@ -1152,7 +1230,14 @@ private fun MainScreens(
                 },
                 pressConferenceAvailable = viewModel.pressConferenceAvailable(),
                 nextAction = nextAction,
-                onNextAction = handleNextAction
+                onNextAction = handleNextAction,
+                // v2.3 item 56: the journey card and the coach's
+                // mailbox live on the dashboard; the mailbox jumps
+                // reuse the assistant's own action mapping.
+                roadmap = viewModel.championshipRoadmap(),
+                mailbox = viewModel.coachMailbox(),
+                onMailboxAction = handleNextAction,
+                onJourneyClick = { onScreenChange(Screen.Competitions) }
             )
         }
         }
