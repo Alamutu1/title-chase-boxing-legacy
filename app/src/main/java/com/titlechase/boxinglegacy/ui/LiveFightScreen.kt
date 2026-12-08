@@ -183,6 +183,16 @@ fun LiveFightScreen(
                 fontWeight = FontWeight.Bold
             )
         }
+        // v2.3 (item 1): the plan picked at the round break, for the
+        // next round only — the engine clears it after it is applied.
+        if (session.roundPlan != null) {
+            Text(
+                text = "Round plan: ${session.roundPlan.displayName}",
+                color = Gold,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
         Spacer(modifier = Modifier.height(12.dp))
 
     // First-fight coach tip: once only, one tap to dismiss, never

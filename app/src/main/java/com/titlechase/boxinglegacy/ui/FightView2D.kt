@@ -200,6 +200,18 @@ fun FightView2D(
             val playerCut = action == FightAction.CUT && good == false
             val oppCut = action == FightAction.CUT && good == true
 
+            // v2.3 (item 52): a tired or hurt man LOOKS it. Under 40
+            // stamina he slumps; at 30 health or less he wobbles. A
+            // GASSED line gasses the man the line is bad for: good
+            // for the player means the opponent is gassed, and the
+            // other way round (a neutral GASSED line gasses nobody).
+            val playerGassed = action == FightAction.GASSED && good == false
+            val oppGassed = action == FightAction.GASSED && good == true
+            val playerSlumped = playerStamina < 40 || playerGassed
+            val oppSlumped = oppStamina < 40 || oppGassed
+            val playerWobbling = playerHealth <= 30
+            val oppWobbling = oppHealth <= 30
+
             val playerX = w * playerXFraction
             val oppX = w * oppXFraction
             val midY = h * 0.55f
@@ -211,16 +223,22 @@ fun FightView2D(
                 armExtended = playerAttacks,
                 armLow = action == FightAction.BODY_SHOT && playerAttacks,
                 armHigh = action == FightAction.UPPERCUT && playerAttacks,
-                guardUp = action == FightAction.BLOCK && good == true,
+                // A slumped man's guard is dropped, even on a block.
+                guardUp = action == FightAction.BLOCK && good == true &&
+                    !playerSlumped,
                 leanBack = when {
                     action == FightAction.DODGE && good == true -> 16f
+                    // A wobbling man leans further back than a hurt one.
+                    playerWobbling -> 18f
                     playerHurt -> 9f
                     else -> 0f
                 },
                 down = playerDown,
                 rising = playerRising,
                 hurt = playerHurt,
-                cut = playerCut
+                cut = playerCut,
+                slumped = playerSlumped,
+                wobbling = playerWobbling
             )
             drawBoxer(
                 centerX = oppX, centerY = midY,
@@ -229,16 +247,20 @@ fun FightView2D(
                 armExtended = oppAttacks,
                 armLow = action == FightAction.BODY_SHOT && oppAttacks,
                 armHigh = action == FightAction.UPPERCUT && oppAttacks,
-                guardUp = action == FightAction.BLOCK && good == false,
+                guardUp = action == FightAction.BLOCK && good == false &&
+                    !oppSlumped,
                 leanBack = when {
                     action == FightAction.DODGE && good == false -> 16f
+                    oppWobbling -> 18f
                     oppHurt -> 9f
                     else -> 0f
                 },
                 down = oppDown,
                 rising = oppRising,
                 hurt = oppHurt,
-                cut = oppCut
+                cut = oppCut,
+                slumped = oppSlumped,
+                wobbling = oppWobbling
             )
             // A big moment: a punch star bursts on the man who got hit.
             if (lastLine?.big == true) {
@@ -305,7 +327,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBoxer(
     down: Boolean,
     rising: Boolean = false,
     hurt: Boolean,
-    cut: Boolean
+    cut: Boolean,
+    /** v2.3 (item 52): stamina under 40 (or a GASSED line) — the man
+     * sags lower and his gloves hang at his waist, guard dropped. */
+    slumped: Boolean = false,
+    /** v2.3 (item 52): health at 30 or less — the man staggers, leaning
+     * further back than a hurt man, with a ghost head trailing. */
+    wobbling: Boolean = false
 ) {
     val skin = Color(0xFFE8B98A)
     val glove = Color(0xFF8B1A1A)
@@ -360,49 +388,67 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBoxer(
     }
     // Lean away from the opponent when dodging or hurt.
     val lean = if (facingRight) -leanBack else leanBack
+    // A slumped man sinks lower on his legs: head, body and gloves
+    // all drop together, so the whole figure reads as sagging.
+    val bodyY = centerY + if (slumped) 12f else 0f
     val headX = centerX + lean
     // Head.
     drawCircle(
         color = skin,
         radius = 16f,
-        center = Offset(headX, centerY - 34f)
+        center = Offset(headX, bodyY - 34f)
     )
+    if (wobbling) {
+        // The stagger: a faint ghost head trailing behind the real
+        // one, so the wobble reads even at 150dp height.
+        drawCircle(
+            color = skin.copy(alpha = 0.35f),
+            radius = 16f,
+            center = Offset(headX - lean * 0.5f, bodyY - 34f)
+        )
+    }
     if (hurt) {
-        drawStar(headX, centerY - 62f, 14f, Color(0xFFFFFF00))
+        drawStar(headX, bodyY - 62f, 14f, Color(0xFFFFFF00))
     }
     if (cut) {
         drawCircle(
             color = Color(0xFFD32F2F),
             radius = 5f,
-            center = Offset(headX + 10f, centerY - 26f)
+            center = Offset(headX + 10f, bodyY - 26f)
         )
     }
     // Body.
     drawRoundRect(
         color = bodyColor,
-        topLeft = Offset(centerX - 18f + lean * 0.5f, centerY - 16f),
+        topLeft = Offset(centerX - 18f + lean * 0.5f, bodyY - 16f),
         size = androidx.compose.ui.geometry.Size(36f, 52f),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f)
     )
     // Gloves. The lead glove reaches for the other man when punching
     // (low for a body shot, high for an uppercut); both gloves come
-    // up to the face on a block.
+    // up to the face on a block. A slumped man's gloves hang low at
+    // his waist instead — a dropped guard — unless he is punching.
     val direction = if (facingRight) 1f else -1f
     val reach = if (armExtended) 46f else 22f
     val leadGloveY = when {
-        guardUp -> centerY - 24f
-        armLow -> centerY + 18f
-        armHigh -> centerY - 14f
-        armExtended -> centerY + 2f
-        else -> centerY + 6f
+        guardUp -> bodyY - 24f
+        slumped && !armExtended -> bodyY + 24f
+        armLow -> bodyY + 18f
+        armHigh -> bodyY - 14f
+        armExtended -> bodyY + 2f
+        else -> bodyY + 6f
     }
     val leadGloveX = centerX + direction * reach + lean
     val rearGloveX = centerX - direction * 22f + lean
-    val rearGloveY = if (guardUp) centerY - 24f else centerY + 6f
+    val rearGloveY = when {
+        guardUp -> bodyY - 24f
+        slumped -> bodyY + 24f
+        else -> bodyY + 6f
+    }
     if (armExtended) {
         drawLine(
             color = skin,
-            start = Offset(centerX + lean, centerY - 2f),
+            start = Offset(centerX + lean, bodyY - 2f),
             end = Offset(leadGloveX, leadGloveY),
             strokeWidth = 7f
         )
