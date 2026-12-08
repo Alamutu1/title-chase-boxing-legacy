@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.FightAction
@@ -238,6 +241,14 @@ fun LiveFightScreen(
                         GameSettings.setCommentarySpeed(context, option)
                     },
                     modifier = Modifier.weight(1f),
+                    // Six pills share one row, so each is only ~50dp
+                    // wide: the default 24dp of button padding left
+                    // "Slowest" and "Normal" no room and Compose broke
+                    // the words mid-word. Slim padding plus one line
+                    // with ellipsis keeps every label whole.
+                    contentPadding = PaddingValues(
+                        horizontal = 2.dp, vertical = 0.dp
+                    ),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (speed == option) {
                             Gold
@@ -254,7 +265,10 @@ fun LiveFightScreen(
                     Text(
                         text = speedPillLabel(option),
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

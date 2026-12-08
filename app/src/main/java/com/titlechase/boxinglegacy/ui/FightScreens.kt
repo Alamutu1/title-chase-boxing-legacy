@@ -3,6 +3,7 @@ package com.titlechase.boxinglegacy.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1046,6 +1047,9 @@ fun StrategyScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
+                            modifier = Modifier.horizontalScroll(
+                                rememberScrollState()
+                            ),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             for ((chipText, chipColor) in
@@ -1277,17 +1281,102 @@ fun FightDetailScreen(
     onScouting: () -> Unit,
     onSimulate: () -> Unit,
     onFightWeek: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    // v2.2: forfeit this fight on purpose, from fight week.
+    // Null until the coordinator wires it in MainActivity — the
+    // button only shows when a handler is passed.
+    onForfeit: (() -> Unit)? = null
 ) {
-    val isFightWeek = fight.monthKey() <= career.year * 12 + career.month
+    // v2.2: fight week is THIS month only. A booking from an
+    // earlier month is overdue, and an overdue booking is
+    // forfeited when the month advances — it can never be fought,
+    // so the weigh-in and simulate buttons can never be offered
+    // for it here either.
+    val currentKey = career.year * 12 + career.month
+    val isFightWeek = fight.monthKey() == currentKey
+    val isOverdue = fight.monthKey() < currentKey
     val isTitleFight = fight.beltsAtStake.isNotEmpty()
     val isRivalry = badBlood >= 30
     val canSimulate = !isTitleFight && !isRivalry && isFightWeek &&
         fight.tournamentTag == null
     var confirmSimulate by remember { mutableStateOf(false) }
+    var confirmForfeit by remember { mutableStateOf(false) }
 
     ScreenScaffold(section = SectionId.FIGHT, onBack = onBack) {
         SectionHeader(section = SectionId.FIGHT, title = "Fight Details")
+
+        Spacer(modifier = Modifier.height(16.dp))
+        // v2.2: one glance, one state. The player always knows
+        // whether this fight is tonight, coming, or already gone —
+        // one fight, one week, one result, then it is gone.
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = if (isOverdue) {
+                    Color(0xFF4A1518)
+                } else if (isFightWeek) {
+                    NavySurfaceLight
+                } else {
+                    NavySurface
+                }
+            ),
+            border = BorderStroke(
+                1.dp,
+                if (isFightWeek) Gold else Color.Transparent
+            )
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                when {
+                    isOverdue -> {
+                        Text(
+                            text = "This fight was missed — it was " +
+                                "forfeited and counts as a loss.",
+                            color = Color(0xFFFF5252),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "A fight left unfought past its " +
+                                "month does not wait around. It is " +
+                                "gone from the books.",
+                            color = TextPrimary,
+                            fontSize = 14.sp
+                        )
+                    }
+                    isFightWeek -> {
+                        Text(
+                            text = "🥊 FIGHT WEEK — tonight",
+                            color = Gold,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Weigh in, then fight. One fight, " +
+                                "one result — afterwards it is gone.",
+                            color = TextPrimary,
+                            fontSize = 14.sp
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = fight.countdown(
+                                career.month, career.year
+                            ),
+                            color = Gold,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Not yet fight week. Train for it " +
+                                "until then — the weigh-in opens " +
+                                "when the month arrives.",
+                            color = TextPrimary,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
         Card(
@@ -1321,7 +1410,11 @@ fun FightDetailScreen(
                     fontSize = 14.sp
                 )
                 Text(
-                    text = fight.countdown(career.month, career.year),
+                    text = if (isOverdue) {
+                        "Missed — forfeited"
+                    } else {
+                        fight.countdown(career.month, career.year)
+                    },
                     color = Gold,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
@@ -1440,6 +1533,66 @@ fun FightDetailScreen(
                 onClick = onFightWeek,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        // v2.2: the explicit way out of fight week. An ordinary
+        // fight can be forfeited on purpose — it counts as a loss
+        // and pays no purse, the same price as missing it. A
+        // tournament bout has no forfeit button here: it is called
+        // off from Career, so the competition is marked out too.
+        if (isFightWeek && fight.tournamentTag == null &&
+            onForfeit != null
+        ) {
+            Spacer(modifier = Modifier.height(16.dp))
+            if (!confirmForfeit) {
+                MenuButton(
+                    label = "Forfeit this fight",
+                    onClick = { confirmForfeit = true }
+                )
+            } else {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = NavySurface
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFF5252))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Forfeit it?",
+                            color = Color(0xFFFF5252),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "You are choosing not to fight " +
+                                "${opponent.name}. It counts as a " +
+                                "loss on your record, and there is " +
+                                "no purse for a fight that never " +
+                                "happens. The booking leaves the " +
+                                "books for good.",
+                            color = TextPrimary,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MenuButton(
+                                label = "Yes, forfeit it",
+                                onClick = onForfeit,
+                                modifier = Modifier.weight(1f)
+                            )
+                            GoldButton(
+                                text = "No, I'll fight",
+                                onClick = { confirmForfeit = false },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -48,6 +48,7 @@ import com.titlechase.boxinglegacy.ui.theme.StatTile
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
 import com.titlechase.boxinglegacy.ui.theme.TextSecondary
 import com.titlechase.boxinglegacy.ui.theme.compactMoney
+import com.titlechase.boxinglegacy.ui.theme.compactNumber
 
 private enum class CareerTab(val label: String) {
     FIGHTS("Fights"),
@@ -161,7 +162,7 @@ fun CareerScreen(
                 "Weight" to "${fighter.weightLbs} lbs",
                 "Hometown" to fighter.hometown,
                 "Net Worth" to compactMoney(career.netWorth),
-                "Fans" to career.followers.toString()
+                "Fans" to compactNumber(career.followers.toLong())
             )
             for (row in stats.chunked(2)) {
                 Row(

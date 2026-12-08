@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.AttributeKey
+import com.titlechase.boxinglegacy.model.BeltOrg
 import com.titlechase.boxinglegacy.model.CareerState
 import com.titlechase.boxinglegacy.model.CupStage
 import com.titlechase.boxinglegacy.model.EntranceMusic
@@ -40,6 +41,7 @@ import com.titlechase.boxinglegacy.model.TournamentStage
 import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.model.legacyScore
 import com.titlechase.boxinglegacy.sim.bestFromCountry
+import com.titlechase.boxinglegacy.sim.nationsTeammates
 import com.titlechase.boxinglegacy.state.SaveManager
 import com.titlechase.boxinglegacy.ui.theme.Gold
 import com.titlechase.boxinglegacy.ui.theme.GoldButton
@@ -104,6 +106,18 @@ private fun InfoCard(title: String, lines: List<String>) {
  * invite, answer the call-up. Tournament bouts are real fights: one
  * per month, booked like any other fight and fought on Fight Night.
  * A tournament bout whose month passes unfought is forfeited.
+ *
+ * v2.2 at a glance: the top card always answers the three questions
+ * in one place — what competition the player is in, what the next
+ * match is, and what to do next — so the screen never leaves him
+ * guessing. Every finished competition also says when the next
+ * edition runs, so there are no dead ends.
+ *
+ * Vacant belts: a belt left vacant (stripped champion, retired
+ * champion) gets its own card with a real button per belt. The
+ * button calls [onArrangeVacantBelt], which the app wires to
+ * viewModel.arrangeVacantBeltFight (top 10 only, per that function);
+ * until the app passes it, the button does nothing.
  */
 @Composable
 fun CompetitionsScreen(
@@ -114,7 +128,8 @@ fun CompetitionsScreen(
     onAcceptTournament: () -> Unit = {},
     onDeclineTournament: () -> Unit = {},
     onAcceptNations: () -> Unit = {},
-    onDeclineNations: () -> Unit = {}
+    onDeclineNations: () -> Unit = {},
+    onArrangeVacantBelt: (BeltOrg) -> Unit = {}
 ) {
     val comp = career.competitions
     val month = career.month
@@ -123,6 +138,47 @@ fun CompetitionsScreen(
     val nextTournamentBout = career.scheduledFights
         .filter { it.tournamentTag != null }
         .minByOrNull { it.monthKey() }
+    // v2.2 at a glance: one next step, in priority order, so the
+    // player never has to work out what to do next.
+    val inTournament = comp.tournament.stage == TournamentStage.GROUP ||
+        comp.tournament.stage == TournamentStage.SEMI ||
+        comp.tournament.stage == TournamentStage.FINAL
+    val inCup = comp.cup.stage == CupStage.ROUND_1 ||
+        comp.cup.stage == CupStage.QUARTER ||
+        comp.cup.stage == CupStage.SEMI ||
+        comp.cup.stage == CupStage.FINAL
+    val inNations = comp.nations.stage == NationsStage.GROUP ||
+        comp.nations.stage == NationsStage.FINAL
+    val nextOpening = when {
+        month < 4 -> "Champions Tournament invites go out in April " +
+            "to the top 8."
+        year % 2 == 0 && month < 10 -> "Nations Cup call-ups go out " +
+            "in October."
+        year % 2 != 0 -> "Nations Cup call-ups go out in October " +
+            "${year + 1} — it runs every 2 years."
+        else -> "The Knockout Cup opens in January ${year + 1}."
+    }
+    val nextStep = when {
+        comp.tournament.stage == TournamentStage.INVITED ->
+            "Decide on the Champions Tournament invite below — " +
+                "accept it or turn it down."
+        comp.nations.stage == NationsStage.CALLED_UP ->
+            "Answer the Nations Cup call-up below — your country " +
+                "is waiting."
+        month == 1 && comp.cup.stage == CupStage.NOT_ENTERED ->
+            "Enter the Knockout Cup below — entries are open " +
+                "this month only."
+        nextTournamentBout != null ->
+            "Fight your next tournament bout on Fight Night: vs " +
+                "${nextTournamentBout.opponentName} — " +
+                "${nextTournamentBout.dateLine()}."
+        inTournament || inCup || inNations ->
+            "You are mid-competition — your next bout is booked " +
+                "when its month arrives. Check Fight Night."
+        career.vacantBelts.isNotEmpty() && career.rank <= 10 ->
+            "A belt is vacant — fight for it below."
+        else -> "No competition running. Next up: $nextOpening"
+    }
     M5Column(
         section = SectionId.COMPETITIONS,
         title = "Competitions",
@@ -139,6 +195,41 @@ fun CompetitionsScreen(
             color = TextSecondary,
             fontSize = 14.sp
         )
+        // v2.2 at a glance: what you are in, your next match, and
+        // what to do next — always at the top, in one place.
+        val glanceLines = mutableListOf<String>()
+        val inNow = mutableListOf<String>()
+        if (comp.tournament.stage != TournamentStage.NOT_ENTERED) {
+            inNow += "Champions Tournament — " +
+                comp.tournament.stage.displayName
+        }
+        if (comp.cup.stage != CupStage.NOT_ENTERED) {
+            inNow += "Knockout Cup — ${comp.cup.stage.displayName}"
+        }
+        if (comp.nations.stage != NationsStage.NOT_ENTERED) {
+            inNow += "Nations Cup — ${comp.nations.stage.displayName}"
+        }
+        glanceLines += if (inNow.isEmpty()) {
+            "You are in no competition right now."
+        } else {
+            "You are in: " + inNow.joinToString(" · ")
+        }
+        glanceLines += if (nextTournamentBout != null) {
+            "Next match: vs ${nextTournamentBout.opponentName} " +
+                "(${nextTournamentBout.opponentRecord}) — " +
+                nextTournamentBout.dateLine() + " · " +
+                nextTournamentBout.countdown(month, year)
+        } else {
+            "Next match: no tournament bout booked."
+        }
+        if (career.vacantBelts.isNotEmpty()) {
+            glanceLines += "A belt is vacant: " +
+                career.vacantBelts.joinToString(", ") { it.displayName } +
+                " — see below."
+        }
+        glanceLines += "Next step: $nextStep"
+        InfoCard("AT A GLANCE", glanceLines)
+
         if (nextTournamentBout != null) {
             InfoCard(
                 "YOUR NEXT TOURNAMENT BOUT",
@@ -169,6 +260,49 @@ fun CompetitionsScreen(
                 .joinToString(", ") { it.displayName }
                 .ifBlank { "none — you hold them all" }
         InfoCard("THE BELTS", beltLines)
+
+        // ---- Vacant belts (v2.2): a stripped or retired champion
+        // leaves his belt vacant, and a top-10 fighter can fight
+        // for it. One real button per vacant belt.
+        if (career.vacantBelts.isEmpty()) {
+            InfoCard(
+                "VACANT BELTS",
+                listOf(
+                    "No belt is vacant right now. A belt becomes " +
+                        "vacant when a champion is stripped for " +
+                        "ducking a mandatory defence, or retires — " +
+                        "check back here after that happens."
+                )
+            )
+        } else {
+            InfoCard(
+                "VACANT BELTS",
+                listOf(
+                    "No champion: " +
+                        career.vacantBelts.joinToString(", ") {
+                            it.displayName
+                        },
+                    if (career.rank <= 10) {
+                        "You are ranked #${career.rank} — top 10, " +
+                            "so you can fight for one. The bout is " +
+                            "booked a few weeks out, like any other fight."
+                    } else {
+                        "You are ranked #${career.rank} — climb " +
+                            "into the top 10 to fight for a vacant belt."
+                    }
+                )
+            )
+            if (career.rank <= 10) {
+                for (org in career.vacantBelts) {
+                    GoldButton(
+                        text = "Fight for the vacant " +
+                            "${org.displayName} belt",
+                        onClick = { onArrangeVacantBelt(org) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
 
         // ---- Champions Tournament: May-July, top 8, invited in April.
         val tournamentLines = mutableListOf<String>()
@@ -225,6 +359,13 @@ fun CompetitionsScreen(
         }
         if (comp.tournament.note.isNotBlank()) {
             tournamentLines += comp.tournament.note
+        }
+        if (comp.tournament.stage == TournamentStage.WON ||
+            comp.tournament.stage == TournamentStage.OUT
+        ) {
+            // No dead end: the next edition always has a date.
+            tournamentLines += "Next tournament: invites go out " +
+                "in April."
         }
         InfoCard("CHAMPIONS TOURNAMENT", tournamentLines)
         if (comp.tournament.stage == TournamentStage.INVITED) {
@@ -286,6 +427,11 @@ fun CompetitionsScreen(
         if (comp.cup.note.isNotBlank()) {
             cupLines += comp.cup.note
         }
+        if (comp.cup.stage == CupStage.WON ||
+            comp.cup.stage == CupStage.OUT
+        ) {
+            cupLines += "Next cup: entries open again in January."
+        }
         InfoCard("KNOCKOUT CUP", cupLines)
         if (month == 1 && comp.cup.stage == CupStage.NOT_ENTERED) {
             GoldButton(
@@ -303,6 +449,15 @@ fun CompetitionsScreen(
             ?.let { world.rankOf(it.name) }
         val isBestFromCountry = bestCountrymanRank == null ||
             career.rank <= bestCountrymanRank
+        // v2.2 Nations Cup fix: a team is the player plus his
+        // countrymen, and it needs 2 wins out of 3. With NO active
+        // countrymen the cup is unwinnable (at most 1 win), so the
+        // screen must never promise a call-up that cannot come.
+        // With one countryman the team is short-handed — both bouts
+        // must be won — but the call-up can still go out.
+        val nationsTeammatesCount = nationsTeammates(
+            world.fighters, career.fighter.countryCode, year
+        ).size
         val nationsLines = mutableListOf<String>()
         nationsLines += "Runs November to December, every 2 years. " +
             "You fight one bout a month and your two countrymen " +
@@ -334,6 +489,22 @@ fun CompetitionsScreen(
                     "Wins: ${comp.nationsWins} Nations Cup(s) won."
             }
             NationsStage.NOT_ENTERED -> {
+                // v2.2: say plainly when the team cannot exist, or
+                // is short-handed, before the usual call-up text.
+                if (nationsTeammatesCount == 0) {
+                    nationsLines += "No call-up for " +
+                        "${career.fighter.country} — there is no " +
+                        "other active fighter from your country in " +
+                        "the division, and a Nations Cup team needs " +
+                        "countrymen beside you. The cup would be " +
+                        "unwinnable with you fighting alone."
+                } else if (nationsTeammatesCount == 1) {
+                    nationsLines += "Short-handed: only one other " +
+                        "active fighter from " +
+                        "${career.fighter.country} is in the " +
+                        "division, so the team fights two bouts and " +
+                        "must win both to go through."
+                }
                 nationsLines += if (year % 2 != 0) {
                     "No Nations Cup this year — it runs every 2 years, " +
                         "next in ${year + 1}."
@@ -362,6 +533,12 @@ fun CompetitionsScreen(
         }
         if (comp.nations.note.isNotBlank()) {
             nationsLines += comp.nations.note
+        }
+        if (comp.nations.stage == NationsStage.WON ||
+            comp.nations.stage == NationsStage.OUT
+        ) {
+            nationsLines += "Next Nations Cup: " +
+                "November–December ${if (year % 2 == 0) year + 2 else year + 1}."
         }
         InfoCard("NATIONS CUP", nationsLines)
         if (comp.nations.stage == NationsStage.CALLED_UP) {
@@ -571,8 +748,11 @@ fun AmateurScreen(
     var lastResult by remember { mutableStateOf<String?>(null) }
     var olympicLines by remember { mutableStateOf<List<String>?>(null) }
     val amateur = career.amateur
+    // v2.2 Olympics once-only: the button is gone once the Olympics
+    // have been fought this year (the ViewModel refuses a retry too).
     val olympicsOpen = amateur.phaseActive && career.month == 8 &&
-        career.year % 4 == 0
+        career.year % 4 == 0 &&
+        amateur.olympicsAttemptedYear != career.year
     M5Column(
         section = SectionId.AMATEUR,
         title = "Amateur Career",
@@ -594,7 +774,14 @@ fun AmateurScreen(
                 "Bouts fought: ${amateur.boutsFought} / 5",
                 "Olympic gold: ${if (amateur.olympicGold) "YES" else "No"}",
                 "Phase: ${if (amateur.phaseActive) "active" else "over — you turned pro"}"
-            )
+            ) + if (amateur.olympicsAttemptedYear == career.year) {
+                listOf(
+                    "Olympics fought this year — next chance in " +
+                        "${career.year + 4}."
+                )
+            } else {
+                emptyList()
+            }
         )
         if (amateur.phaseActive) {
             SectionTitle(text = "Training focus for the next bout")
@@ -824,7 +1011,10 @@ fun PromoterScreen(
         Text(
             text = "A promoter gets you the big fights and boosts your " +
                 "purse — and takes a cut of every purse. With a " +
-                "promoter, your manager's cut drops from 15% to 5%.",
+                "promoter, your manager's cut drops from 15% to 5%. " +
+                "Signing costs a one-off fee — check each promoter's " +
+                "fee below before you sign. A big cut is only worth " +
+                "it when the purses are big.",
             color = TextSecondary,
             fontSize = 14.sp
         )
@@ -865,7 +1055,13 @@ fun PromoterScreen(
                     )
                     Text(
                         text = "Cut ${promoter.cutPct}% · " +
-                            "Purse boost +${promoter.purseBoostPct}%",
+                            "Purse boost +${promoter.purseBoostPct}% · " +
+                            "Signing fee " +
+                            if (promoter.signingFee == 0L) {
+                                "none"
+                            } else {
+                                "\$${promoter.signingFee}"
+                            },
                         color = TextSecondary,
                         fontSize = 14.sp
                     )
@@ -875,7 +1071,12 @@ fun PromoterScreen(
                         fontSize = 14.sp
                     )
                     GoldButton(
-                        text = "Sign with ${promoter.name}",
+                        text = if (promoter.signingFee == 0L) {
+                            "Sign with ${promoter.name}"
+                        } else {
+                            "Sign with ${promoter.name} — " +
+                                "\$${promoter.signingFee}"
+                        },
                         onClick = { onSign(promoter) },
                         modifier = Modifier.fillMaxWidth()
                     )

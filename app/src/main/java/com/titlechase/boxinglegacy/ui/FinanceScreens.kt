@@ -59,6 +59,7 @@ import com.titlechase.boxinglegacy.ui.theme.SectionId
 import com.titlechase.boxinglegacy.ui.theme.TextPrimary
 import com.titlechase.boxinglegacy.ui.theme.TextSecondary
 import com.titlechase.boxinglegacy.ui.theme.compactMoney
+import com.titlechase.boxinglegacy.ui.theme.compactNumber
 
 /**
  * Finance (own layout and wording), built deep: net worth card, a
@@ -874,7 +875,7 @@ private fun FinanceSponsorsTab(
                 Text(
                     text = "${sponsor.category} · " +
                         "${compactMoney(sponsor.monthlyPay)}/month at base buzz · " +
-                        "Needs ${sponsor.minFollowers} followers",
+                        "Needs ${compactNumber(sponsor.minFollowers.toLong())} followers",
                     color = TextSecondary,
                     fontSize = 13.sp
                 )
