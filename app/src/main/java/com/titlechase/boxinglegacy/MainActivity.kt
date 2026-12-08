@@ -7,7 +7,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.titlechase.boxinglegacy.model.ImpromptuScenario
 import com.titlechase.boxinglegacy.model.InterviewChoice
@@ -30,8 +36,11 @@ import com.titlechase.boxinglegacy.state.FontSizeOption
 import com.titlechase.boxinglegacy.state.GameSettings
 import com.titlechase.boxinglegacy.state.GameViewModel
 import com.titlechase.boxinglegacy.state.MusicManager
+import com.titlechase.boxinglegacy.state.NextActionType
+import com.titlechase.boxinglegacy.state.nextActionForCareer
 import com.titlechase.boxinglegacy.state.SoundEffects
 import com.titlechase.boxinglegacy.ui.AmateurScreen
+import com.titlechase.boxinglegacy.ui.AssistantCard
 import com.titlechase.boxinglegacy.ui.ArrangeFightScreen
 import com.titlechase.boxinglegacy.ui.AwardsScreen
 import com.titlechase.boxinglegacy.ui.BoxingNewsScreen
@@ -74,6 +83,7 @@ import com.titlechase.boxinglegacy.ui.ScoutingScreen
 import com.titlechase.boxinglegacy.ui.TutorialScreen
 import com.titlechase.boxinglegacy.ui.TrainingCampScreen
 import com.titlechase.boxinglegacy.ui.WeighInScreen
+import com.titlechase.boxinglegacy.ui.theme.NavyBackground
 import com.titlechase.boxinglegacy.ui.theme.TitleChaseTheme
 import com.titlechase.boxinglegacy.ui.theme.initOswaldFamily
 
@@ -370,6 +380,43 @@ private fun MainScreens(
 ) {
     val context = LocalContext.current
     val currentCareer = career
+    // v2.2 assistant: the one next action, from the live career
+    // state. The bar above every screen and the dashboard's primary
+    // card both run off this single result, so they can never
+    // contradict each other — or the fight card.
+    val nextAction = currentCareer?.let {
+        nextActionForCareer(
+            career = it,
+            dueFight = viewModel.dueScheduledFight(),
+            nextFight = viewModel.nextScheduledFight(),
+            pressConferenceAvailable = viewModel.pressConferenceAvailable()
+        )
+    }
+    // Carries a next action out: the same mapping the dashboard's
+    // primary button uses, so the bar and the card always do the
+    // same thing for the same advice.
+    val handleNextAction: (NextActionType) -> Unit = { type ->
+        when (type) {
+            NextActionType.WEIGH_IN -> {
+                if (viewModel.startDueFight()) {
+                    onScreenChange(Screen.WeighIn)
+                }
+            }
+            NextActionType.START_CAMP ->
+                onScreenChange(Screen.TrainingCamp)
+            NextActionType.PRESS_CONFERENCE ->
+                onScreenChange(Screen.PressConference)
+            NextActionType.ARRANGE_FIGHT, NextActionType.BOOK_FIGHT ->
+                onScreenChange(Screen.ArrangeFight)
+            NextActionType.ANSWER_CHALLENGE ->
+                onScreenChange(Screen.Challenges)
+            NextActionType.ANSWER_TOURNAMENT,
+            NextActionType.ANSWER_NATIONS ->
+                onScreenChange(Screen.Competitions)
+            NextActionType.ADVANCE_MONTH ->
+                onScreenChange(Screen.MonthSummary(viewModel.advanceMonth()))
+        }
+    }
     // Fighter profile: opened from any tappable fighter name.
     // profileReturn remembers where the tap came from, so Back
     // goes back there instead of always to the Dashboard.
@@ -388,6 +435,38 @@ private fun MainScreens(
         )
         return
     }
+    // v2.2 assistant bar: above every screen with a career in
+    // memory, except the dashboard (it carries the full card) and
+    // the in-fight sequence, where the fight itself is the next
+    // step and the bar's advice would be stale. The bar sits ABOVE
+    // the content, never over it, so every button on every screen
+    // stays tappable and the player can always do something
+    // different from what the assistant suggests.
+    val showAssistantBar = nextAction != null &&
+        screen !is Screen.Dashboard &&
+        screen !is Screen.WeighIn &&
+        screen !is Screen.Strategy &&
+        screen !is Screen.LiveFight &&
+        screen !is Screen.Corner &&
+        screen !is Screen.FightResult &&
+        screen !is Screen.Interview &&
+        screen !is Screen.PressConference
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NavyBackground)
+    ) {
+        if (showAssistantBar && nextAction != null) {
+            AssistantCard(
+                action = nextAction,
+                onAction = { handleNextAction(nextAction.action) },
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp, top = 8.dp)
+            )
+        }
+        Box(modifier = Modifier.weight(1f)) {
     when {
         // Saves is reachable with no career in memory: a returning
         // player with a save is never forced to create a new career.
@@ -511,7 +590,8 @@ private fun MainScreens(
                 onAcceptTournament = { viewModel.acceptTournamentInvite() },
                 onDeclineTournament = { viewModel.declineTournamentInvite() },
                 onAcceptNations = { viewModel.acceptNationsCallUp() },
-                onDeclineNations = { viewModel.declineNationsCallUp() }
+                onDeclineNations = { viewModel.declineNationsCallUp() },
+                onArrangeVacantBelt = { viewModel.arrangeVacantBeltFight(it) }
             )
         }
         screen is Screen.Challenges -> {
@@ -853,6 +933,10 @@ private fun MainScreens(
                             onScreenChange(Screen.WeighIn)
                         }
                     },
+                    onForfeit = {
+                        viewModel.forfeitFight(fight)
+                        onScreenChange(Screen.Dashboard)
+                    },
                     onBack = { onScreenChange(Screen.Dashboard) }
                 )
             }
@@ -1057,21 +1141,21 @@ private fun MainScreens(
                 onOpenSettings = { onScreenChange(Screen.Settings) },
                 saveNotice = saveNotice,
                 onClearSaveNotice = { viewModel.clearSaveNotice() },
-                // v2 scheduling: fight week starts the weigh-in; the
-                // press conference happens in the gap before it.
-                onFightWeek = {
-                    if (viewModel.startDueFight()) {
-                        onScreenChange(Screen.WeighIn)
-                    }
-                },
-                onPressConference = { onScreenChange(Screen.PressConference) },
+                // v2 scheduling: the press conference happens in the
+                // gap before fight week, and fight week starts the
+                // weigh-in — both now run through the assistant's
+                // single next action, not separate callbacks.
                 onFightDetail = {
                     viewModel.nextScheduledFight()?.let { fight ->
                         onScreenChange(Screen.FightDetail(fight))
                     }
                 },
-                pressConferenceAvailable = viewModel.pressConferenceAvailable()
+                pressConferenceAvailable = viewModel.pressConferenceAvailable(),
+                nextAction = nextAction,
+                onNextAction = handleNextAction
             )
         }
+        }
+    }
     }
 }
