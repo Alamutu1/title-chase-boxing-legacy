@@ -219,6 +219,9 @@ fun legacyScore(career: CareerState): Int {
     if (career.hallOfFame) score += 250
     score += (career.followers / 100).coerceAtMost(300)
     score += (career.netWorth / 1000L).toInt().coerceAtMost(200)
+    score += career.bigBuysOwned.sumOf { id ->
+        BIG_BUY_DEFS.find { it.id == id }?.legacy ?: 0
+    }
     return score
 }
 

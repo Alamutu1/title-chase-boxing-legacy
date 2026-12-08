@@ -68,6 +68,19 @@ enum class FightStrategy(
     )
 }
 
+enum class RoundPlan(
+    val displayName: String,
+    val description: String,
+    val damageDealtMult: Double,
+    val damageTakenMult: Double,
+    val staminaCostMult: Double,
+    val hitChanceMod: Double
+) {
+    PUSH_HARDER("Push harder", "Press the action and throw more. You hit harder but you tire fast and leave openings.", 1.25, 1.15, 1.5, 0.03),
+    PROTECT_LEAD("Protect the lead", "Box safe, stay out of trouble and save your legs. Less damage both ways.", 0.75, 0.70, 0.6, -0.02),
+    GO_FOR_KO("Go for the knockout", "Hunt the finish every second. Huge power, huge stamina cost, and you leave yourself open.", 1.5, 1.3, 2.0, -0.02)
+}
+
 enum class WeighInChoice(
     val displayName: String,
     val description: String,
@@ -447,6 +460,9 @@ data class FightOutcome(
 enum class FightAction {
     NONE, BELL, JAB, CROSS, HOOK, UPPERCUT, BODY_SHOT, COMBINATION,
     BLOCK, DODGE, CLINCH, COUNTER, KNOCKDOWN, KNOCKOUT, TKO, CUT, HURT,
+    /** v2.3 (item 52): a fighter's stamina has dropped below 40 — he
+     * is fighting on fumes, and his punches have nothing on them. */
+    GASSED,
     FLAVOUR, COUNT,
     /** The downed man is visibly fighting to rise (stirring, one knee). */
     RISING,
@@ -476,7 +492,17 @@ data class RoundResult(
     val playerKnockdowns: Int,
     val oppKnockdowns: Int,
     val ended: Boolean,
-    val endReason: String?
+    val endReason: String?,
+    /** v2.3 (item 2): live fight statistics for this round only —
+     * punches landed and thrown per side, and who won the round on
+     * the cards (1 = player, -1 = opponent, 0 = even). All defaulted
+     * so older construction still compiles. */
+    val playerLandedThisRound: Int = 0,
+    val oppLandedThisRound: Int = 0,
+    val playerThrownThisRound: Int = 0,
+    val oppThrownThisRound: Int = 0,
+    /** 1 = player won the round, -1 = opponent, 0 = even on the cards. */
+    val roundWinner: Int = 0
 )
 
 /**
@@ -498,6 +524,18 @@ data class FightRecord(
     /** The player's net purse for this fight. 0 when unknown. */
     val purse: Long = 0L
 )
+
+/** Month key of the last fight against this opponent, or null if never fought. */
+fun lastFoughtKey(fightHistory: List<FightRecord>, opponentName: String): Int? =
+    fightHistory.filter { it.opponentName == opponentName }
+        .maxOfOrNull { it.year * 12 + it.month }
+
+/** True when the player fought this man within the last [cooldownMonths] months: the game must not auto-generate a new challenge from him or pick him for a tournament bout. Explicit player choices (call-out, arrange, rematch button, accepting an already-pending challenge) are NOT blocked by this. */
+fun onRematchCooldown(fightHistory: List<FightRecord>, opponentName: String, currentKey: Int, cooldownMonths: Int = 6): Boolean {
+    val last = lastFoughtKey(fightHistory, opponentName) ?: return false
+    val gap = currentKey - last
+    return gap in 0..cooldownMonths
+}
 
 /** Everything the UI needs to run one fight, round by round. */
 data class FightSession(
@@ -572,5 +610,13 @@ data class FightSession(
     val instinctAllOut: Boolean = false,
     /** v2.1: the weigh-in result line (trash-talk backfire and the
      * like), shown on the strategy screen. Null when nothing to say. */
-    val weighInNote: String? = null
+    val weighInNote: String? = null,
+    /** v2.3 (item 1): the round-by-round plan picked for the NEXT
+     * round only. Null when no plan is set; simulateRound consumes
+     * it (applies it to the player for one round, then clears it). */
+    val roundPlan: RoundPlan? = null,
+    /** v2.3 (item 2): the last round's result, so the between-rounds
+     * UI can show its per-round stats (landed/thrown/winner) without
+     * re-deriving them. Null before any round has been fought. */
+    val lastRoundResult: RoundResult? = null
 )

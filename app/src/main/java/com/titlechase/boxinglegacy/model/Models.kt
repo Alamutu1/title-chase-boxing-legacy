@@ -253,6 +253,14 @@ data class CareerState(
     val winStreak: Int = 0,
     val consecutiveLosses: Int = 0,
     val campDoneThisMonth: Boolean = false,
+    /**
+     * v2.3: the style the last camp's sparring partner fought like
+     * (Style name), or null when no camp has run yet or no partner
+     * was picked. The fight preparation checklist reads it: a camp
+     * sparring partner who fights like the next opponent is what
+     * makes the sparring line READY. Reset with campDoneThisMonth.
+     */
+    val lastCampSparringStyle: String? = null,
     val retired: Boolean = false,
     /** Milestone 5: competitions, promoter, stable, ring walk, legacy. */
     val competitions: CompetitionState = CompetitionState(),
@@ -275,6 +283,8 @@ data class CareerState(
     val businesses: List<OwnedBusiness> = emptyList(),
     val homeId: String? = null,
     val luxuryOwned: List<String> = emptyList(),
+    /** v2.3 item 55: million-dollar purchases (BIG_BUY_DEFS ids). */
+    val bigBuysOwned: List<String> = emptyList(),
     /** Morale: family and friends raise it, losing streaks lower it. */
     val morale: Int = 70,
     val familySent: Long = 0L,

@@ -183,6 +183,67 @@ val LUXURY_DEFS: List<LuxuryDef> = listOf(
 /** Selling a luxury item returns half what it cost. */
 fun luxurySellValue(def: LuxuryDef): Long = def.cost / 2
 
+// ---------- Big Buys: the champion's shop (item 55) ----------
+
+/**
+ * A big purchase: mansions, machines, a jet. Costs millions, so
+ * only a genuinely rich career can afford one. Every one wins fans
+ * and builds legacy; most cost upkeep every month, and the arena
+ * pays a little back — a prestige buy, not a money machine.
+ */
+data class BigBuyDef(
+    val id: String,
+    val name: String,
+    val cost: Long,
+    val monthlyUpkeep: Long,
+    val monthlyIncome: Long = 0L,
+    val followers: Int,
+    val legacy: Int,
+    val description: String
+)
+
+val BIG_BUY_DEFS: List<BigBuyDef> = listOf(
+    BigBuyDef(
+        "thunderbolt", "Thunderbolt GT", 250000L, 500L, 0L, 1500, 10,
+        "A low, loud machine that turns heads on every street."
+    ),
+    BigBuyDef(
+        "champions-mansion", "Champion's Mansion", 750000L, 1500L, 0L, 3000, 25,
+        "A house with a gate, a pool and a view. Everyone knows whose house it is."
+    ),
+    BigBuyDef(
+        "championship-arena", "Championship Arena", 1200000L, 2000L, 5000L, 5000, 40,
+        "Your own arena — fight nights pay you now. (Pays \$5,000 a month, a prestige buy, not a money machine.)"
+    ),
+    BigBuyDef(
+        "golden-tide", "Yacht \"Golden Tide\"", 2500000L, 4000L, 0L, 8000, 50,
+        "A floating palace. The press photographs it every summer."
+    ),
+    BigBuyDef(
+        "private-jet", "Private Jet", 5000000L, 8000L, 0L, 15000, 100,
+        "Your own jet. The champion does not wait for flights any more."
+    )
+)
+
+/** Selling a big buy returns half what it cost. */
+fun bigBuySellValue(def: BigBuyDef): Long = def.cost / 2
+
+/** Monthly upkeep for the big buys owned. Unknown ids count 0. */
+fun bigBuyMonthlyUpkeep(owned: List<String>): Long =
+    owned.sumOf { id -> BIG_BUY_DEFS.find { it.id == id }?.monthlyUpkeep ?: 0L }
+
+/** Monthly income for the big buys owned. Unknown ids count 0. */
+fun bigBuyMonthlyIncome(owned: List<String>): Long =
+    owned.sumOf { id -> BIG_BUY_DEFS.find { it.id == id }?.monthlyIncome ?: 0L }
+
+/**
+ * Living costs grow gently with fame: $200 base, +$1 per 200
+ * followers, capped at $1,000. Never punishing — a rich champion
+ * lives a little larger, not a lot poorer.
+ */
+fun livingExpensesFor(followers: Int): Long =
+    (200L + followers / 200).coerceAtMost(1000L)
+
 /** A friend in the player's circle. Closeness 0-100; close friends bring tips. */
 data class FriendState(
     val name: String,
