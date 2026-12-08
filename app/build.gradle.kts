@@ -37,8 +37,8 @@ android {
         applicationId = "com.titlechase.boxinglegacy"
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.7.1"
+        versionCode = 9
+        versionName = "0.7.2"
     }
 
     signingConfigs {
@@ -95,4 +95,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // v2.2: JUnit for the JVM unit tests in app/src/test/.
+    testImplementation("junit:junit:4.13.2")
 }
