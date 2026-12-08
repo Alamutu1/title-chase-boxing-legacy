@@ -358,6 +358,10 @@ object SaveManager {
         root.put("winStreak", c.winStreak)
         root.put("consecutiveLosses", c.consecutiveLosses)
         root.put("campDoneThisMonth", c.campDoneThisMonth)
+        root.put(
+            "lastCampSparringStyle",
+            c.lastCampSparringStyle ?: JSONObject.NULL
+        )
         root.put("retired", c.retired)
         root.put("competitions", competitionsToJson(c.competitions))
         root.put("promoter", c.promoter?.name ?: JSONObject.NULL)
@@ -417,6 +421,7 @@ object SaveManager {
         }))
         root.put("homeId", c.homeId ?: JSONObject.NULL)
         root.put("luxuryOwned", JSONArray(c.luxuryOwned))
+        root.put("bigBuysOwned", JSONArray(c.bigBuysOwned))
         root.put("morale", c.morale)
         root.put("familySent", c.familySent)
         root.put("familyMonthKey", c.familyMonthKey)
@@ -714,6 +719,10 @@ object SaveManager {
         o.optJSONArray("luxuryOwned")?.let { arr ->
             for (i in 0 until arr.length()) luxuryOwned += arr.optString(i)
         }
+        val bigBuysOwned = mutableListOf<String>()
+        o.optJSONArray("bigBuysOwned")?.let { arr ->
+            for (i in 0 until arr.length()) bigBuysOwned += arr.optString(i)
+        }
         val friends = mutableListOf<FriendState>()
         o.optJSONArray("friends")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -896,6 +905,9 @@ object SaveManager {
             winStreak = o.optInt("winStreak"),
             consecutiveLosses = o.optInt("consecutiveLosses"),
             campDoneThisMonth = o.optBoolean("campDoneThisMonth"),
+            lastCampSparringStyle = o.optString(
+                "lastCampSparringStyle"
+            ).takeIf { it.isNotBlank() },
             retired = o.optBoolean("retired"),
             competitions = CompetitionState(
                 beltsHeld = run {
@@ -961,6 +973,7 @@ object SaveManager {
             businesses = businesses,
             homeId = if (o.isNull("homeId")) null else o.optString("homeId"),
             luxuryOwned = luxuryOwned,
+            bigBuysOwned = bigBuysOwned,
             morale = o.optInt("morale", 70),
             familySent = o.optLong("familySent"),
             familyMonthKey = o.optInt("familyMonthKey", -1),

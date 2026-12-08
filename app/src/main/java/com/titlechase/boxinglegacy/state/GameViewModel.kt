@@ -7,10 +7,19 @@ import androidx.lifecycle.ViewModel
 import com.titlechase.boxinglegacy.model.AmateurState
 import com.titlechase.boxinglegacy.model.AttributeKey
 import com.titlechase.boxinglegacy.model.Attributes
+import com.titlechase.boxinglegacy.model.BracketRound
+import com.titlechase.boxinglegacy.model.BracketRoundStatus
 import com.titlechase.boxinglegacy.model.BeltHolder
 import com.titlechase.boxinglegacy.model.BeltOrg
+import com.titlechase.boxinglegacy.model.ChampionshipRoadmap
+import com.titlechase.boxinglegacy.model.CompetitionBracket
 import com.titlechase.boxinglegacy.model.BusinessDef
 import com.titlechase.boxinglegacy.model.BUSINESS_DEFS
+import com.titlechase.boxinglegacy.model.BIG_BUY_DEFS
+import com.titlechase.boxinglegacy.model.bigBuyMonthlyIncome
+import com.titlechase.boxinglegacy.model.bigBuyMonthlyUpkeep
+import com.titlechase.boxinglegacy.model.bigBuySellValue
+import com.titlechase.boxinglegacy.model.livingExpensesFor
 import com.titlechase.boxinglegacy.model.BuzzTier
 import com.titlechase.boxinglegacy.model.CampFocus
 import com.titlechase.boxinglegacy.model.CampLength
@@ -43,6 +52,7 @@ import com.titlechase.boxinglegacy.model.Injury
 import com.titlechase.boxinglegacy.model.InjuryType
 import com.titlechase.boxinglegacy.model.InterviewChoice
 import com.titlechase.boxinglegacy.model.JUDGE_POOL
+import com.titlechase.boxinglegacy.model.MatchupDanger
 import com.titlechase.boxinglegacy.model.MAJOR_BELTS
 import com.titlechase.boxinglegacy.model.LUXURY_DEFS
 import com.titlechase.boxinglegacy.model.MARKET_ASSETS
@@ -57,18 +67,22 @@ import com.titlechase.boxinglegacy.model.Opponent
 import com.titlechase.boxinglegacy.model.Origin
 import com.titlechase.boxinglegacy.model.OwnedBusiness
 import com.titlechase.boxinglegacy.model.PostCareerMode
+import com.titlechase.boxinglegacy.model.PrepChecklistItem
 import com.titlechase.boxinglegacy.model.PressChoice
 import com.titlechase.boxinglegacy.model.PROPERTY_DEFS
 import com.titlechase.boxinglegacy.model.Promoter
 import com.titlechase.boxinglegacy.model.Record
 import com.titlechase.boxinglegacy.model.Rivalry
+import com.titlechase.boxinglegacy.model.RoadmapBeltRow
 import com.titlechase.boxinglegacy.model.RosterFighter
+import com.titlechase.boxinglegacy.model.RoundPlan
 import com.titlechase.boxinglegacy.model.SPONSOR_POOL
 import com.titlechase.boxinglegacy.model.ScheduledFight
 import com.titlechase.boxinglegacy.model.Sponsor
 import com.titlechase.boxinglegacy.model.StableFighter
 import com.titlechase.boxinglegacy.model.StaffLevel
 import com.titlechase.boxinglegacy.model.Style
+import com.titlechase.boxinglegacy.model.StyleMatchup
 import com.titlechase.boxinglegacy.model.TRAINER_POOL
 import com.titlechase.boxinglegacy.model.TournamentStage
 import com.titlechase.boxinglegacy.model.TournamentState
@@ -89,6 +103,7 @@ import com.titlechase.boxinglegacy.model.marketPrice
 import com.titlechase.boxinglegacy.model.maxLoan
 import com.titlechase.boxinglegacy.model.monthName
 import com.titlechase.boxinglegacy.model.newCareer
+import com.titlechase.boxinglegacy.model.onRematchCooldown
 import com.titlechase.boxinglegacy.model.propertySellValue
 import com.titlechase.boxinglegacy.model.purseFor
 import com.titlechase.boxinglegacy.model.roundsForRank
@@ -100,6 +115,7 @@ import com.titlechase.boxinglegacy.model.posterVenue
 import com.titlechase.boxinglegacy.model.socialFeedPosts
 import com.titlechase.boxinglegacy.sim.advanceWorld
 import com.titlechase.boxinglegacy.sim.bestFromCountry
+import com.titlechase.boxinglegacy.sim.campBaseDeltas
 import com.titlechase.boxinglegacy.sim.decideFight
 import com.titlechase.boxinglegacy.sim.generateWorld
 import com.titlechase.boxinglegacy.sim.nationsTeamCanWin
@@ -517,13 +533,15 @@ class GameViewModel : ViewModel() {
         for (line in compResult.moneyLines) record(line.label, line.amount)
         for (line in finance.incomeLines) record(line.label, line.amount)
 
-        // (b) Living expenses: $200, or whatever cash is left when
-        // the month has been that hard.
-        val livingPaid = minOf(cash, 200L)
+        // (b) Living expenses: they grow with fame — $200 at the
+        // start, up to $1,000 for a famous champion (v2.3 item 55).
+        // Or whatever cash is left when the month has been hard.
+        val livingDue = livingExpensesFor(current.followers)
+        val livingPaid = minOf(cash, livingDue)
         record("Living expenses", -livingPaid)
-        if (livingPaid < 200L) {
+        if (livingPaid < livingDue) {
             notes += "Living costs ran short this month — you paid " +
-                "$$livingPaid of the $200 and went without the rest."
+                "$$livingPaid of the $$livingDue and went without the rest."
         }
 
         // (c) Gym fee for the month.
@@ -736,6 +754,7 @@ class GameViewModel : ViewModel() {
             monthsWithoutPurse = monthsWithoutPurse,
             moneyLedger = ledger,
             campDoneThisMonth = false,
+            lastCampSparringStyle = null,
             competitions = challengeResult.competitions,
             stable = compResult.stable,
             scheduledFights = scheduledFights,
@@ -760,6 +779,10 @@ class GameViewModel : ViewModel() {
                 challengeResult.goodwillDelta).coerceIn(-100, 100)
         )
 
+        // v2.3 item 54: the old world's belts, captured before the
+        // world turns, so the vacancy sync below can tell a newly
+        // vacant belt from one that was already vacant.
+        val oldBelts = _world.value.belts
         val newWorld = advanceWorld(_world.value)
 
         // v2.2 overdue fights — the advance-month guard. A booked
@@ -802,11 +825,62 @@ class GameViewModel : ViewModel() {
                 "${dueFight.venue}. Time to weigh in!"
         }
 
-        _career.value = settled
+        // v2.3 item 54: belts the world left vacant. A major belt
+        // with no holder in the new world is vacant — the player can
+        // fight for it as a top-10 contender. Sync the player's
+        // vacant list both ways: add newly vacant majors (with news
+        // only the first month), drop ones that now have a holder.
+        val heldByPlayer = settled.competitions.beltsHeld.toSet()
+        val bookedVacantOrgs = settled.scheduledFights
+            .mapNotNull { it.vacantBeltOrg }
+            .mapNotNull { name ->
+                BeltOrg.values().firstOrNull { it.displayName == name }
+            }.toSet()
+        var syncedVacant = settled.vacantBelts.toMutableList()
+        val vacancyNews = mutableListOf<NewsItem>()
+        for (org in MAJOR_BELTS) {
+            val hasHolder = newWorld.belts.any { it.org == org }
+            val hadHolder = oldBelts.any { it.org == org }
+            if (!hasHolder && org !in heldByPlayer &&
+                org !in syncedVacant
+            ) {
+                syncedVacant += org
+                if (hadHolder) {
+                    val oldHolder = oldBelts.firstOrNull {
+                        it.org == org
+                    }?.holderName ?: "The champion"
+                    vacancyNews += NewsItem(
+                        month = newMonth,
+                        year = newYear,
+                        headline = "The ${org.displayName} belt is vacant",
+                        body = "$oldHolder is gone and no new champion " +
+                            "was crowned — a top-10 fighter can fight " +
+                            "for the vacant ${org.displayName} belt.",
+                        kind = NewsKind.TITLE
+                    )
+                    notes += "The ${org.displayName} belt is vacant — " +
+                        "a top-10 fighter can fight for it."
+                }
+            } else if (hasHolder && org in syncedVacant &&
+                org !in bookedVacantOrgs
+            ) {
+                syncedVacant -= org
+            }
+        }
+        // A belt with a vacant-belt fight already booked keeps its
+        // vacancy even if January crowned a holder for it — the
+        // booked fight's claim wins.
+        val newWorldBelts = newWorld.belts.filter { belt ->
+            belt.org !in bookedVacantOrgs ||
+                belt.holderName == settled.fighter.name
+        }
+
+        _career.value = settled.copy(vacantBelts = syncedVacant)
         _world.value = newWorld.copy(
+            belts = newWorldBelts,
             news = challengeResult.news + compResult.news +
                 finance.news + moneyNews + forfeitResult.news +
-                newWorld.news
+                vacancyNews + newWorld.news
         )
 
         // ---- Impromptu interview: about a third of months ----
@@ -942,6 +1016,22 @@ class GameViewModel : ViewModel() {
             if (home.upkeep > 0) {
                 notes += "Home upkeep: -$${home.upkeep} (${home.name})."
             }
+        }
+
+        // v2.3 item 55: big buys — monthly upkeep out, arena income
+        // in. Upkeep rides the cost lines, so it is paid with the
+        // same can't-pay → note pattern as home upkeep.
+        val bigBuyUpkeep = bigBuyMonthlyUpkeep(current.bigBuysOwned)
+        if (bigBuyUpkeep > 0) {
+            cashDelta -= bigBuyUpkeep
+            costLines += MoneyLine("Big buys upkeep", -bigBuyUpkeep)
+            notes += "Big buys upkeep: -$$bigBuyUpkeep."
+        }
+        val bigBuyIncome = bigBuyMonthlyIncome(current.bigBuysOwned)
+        if (bigBuyIncome > 0) {
+            cashDelta += bigBuyIncome
+            incomeLines += MoneyLine("Arena income", bigBuyIncome)
+            notes += "Your arena paid $$bigBuyIncome."
         }
 
         // Savings earn 1% a month; loans charge 2%.
@@ -1671,7 +1761,6 @@ class GameViewModel : ViewModel() {
         val notes = mutableListOf<String>()
         val moneyLines = mutableListOf<MoneyLine>()
         val playerRating = playerRating()
-        val top8 = topFighters(world.fighters, 8, newYear)
 
         fun compNews(headline: String, body: String) {
             news += NewsItem(newMonth, newYear, headline, body, NewsKind.TITLE)
@@ -1783,19 +1872,26 @@ class GameViewModel : ViewModel() {
                         it.tournamentTag == "CHAMP_GROUP_1"
                     }
                 ) {
-                    val opp = top8.randomOrNull(random)
-                    if (opp != null) {
-                        val boutCareer = scheduleTournamentBout(
-                            career.copy(
-                                competitions = comp,
-                                scheduledFights = scheduledFights
-                            ),
-                            opponentFor(opp, newYear),
-                            5, newYear, "CHAMP_GROUP_1"
-                        )
+                    // v2.3 item 51: the group bout 1 pick goes
+                    // through top8Bout, which skips men already
+                    // fought or booked — the old random top-8 pick
+                    // could bring back a man the player just beat.
+                    val boutCareer = top8Bout(
+                        career.copy(
+                            competitions = comp,
+                            scheduledFights = scheduledFights
+                        ),
+                        5, "CHAMP_GROUP_1"
+                    )
+                    if (boutCareer != null) {
                         scheduledFights = boutCareer.scheduledFights
-                        notes += "Champions Tournament: group bout 1 " +
-                            "vs ${opp.name} — May."
+                        val oppName = scheduledFights.firstOrNull {
+                            it.tournamentTag == "CHAMP_GROUP_1"
+                        }?.opponentName
+                        if (oppName != null) {
+                            notes += "Champions Tournament: group " +
+                                "bout 1 vs $oppName — May."
+                        }
                     }
                 }
             }
@@ -2079,10 +2175,19 @@ class GameViewModel : ViewModel() {
         }
 
         // (2) Rivalry: a hot rival calls the player out, ~40% a month.
+        // v2.3 item 51: a man fought within the last 6 months cannot
+        // call the player out again — a win closes that fight out,
+        // and he returns only on an explicit rematch or after the
+        // cooldown. Without this, a settled rival at badBlood 40+
+        // re-issued every month and the assistant kept pushing the
+        // same beaten man as the next fight.
         val hotRival = career.rivalries
             .filter { it.badBlood >= 40 }
             .filter { rival ->
                 kept.none { it.challengerName == rival.opponentName }
+            }
+            .filter { rival ->
+                !onRematchCooldown(career.fightHistory, rival.opponentName, key)
             }
             .maxByOrNull { it.badBlood }
         if (hotRival != null && random.nextDouble() < 0.40) {
@@ -2124,12 +2229,17 @@ class GameViewModel : ViewModel() {
 
         // (3) Contender: the player holds a belt, a top-10 contender
         // wants it — 25% a month, +10% per extra belt held.
+        // v2.3 item 51: a man fought within the last 6 months is
+        // not picked as the contender either.
         if (competitionsOut.beltsHeld.isNotEmpty()) {
             val chance = 0.25 + 0.10 *
                 (competitionsOut.beltsHeld.size - 1)
             val contender = topFighters(world.fighters, 10, newYear)
                 .filter { c ->
                     kept.none { it.challengerName == c.name }
+                }
+                .filter { c ->
+                    !onRematchCooldown(career.fightHistory, c.name, key)
                 }
                 .randomOrNull(random)
             if (contender != null && random.nextDouble() < chance) {
@@ -2179,6 +2289,12 @@ class GameViewModel : ViewModel() {
                     .filter { c ->
                         kept.none { it.challengerName == c.name }
                     }
+                    // v2.3 item 51: a man fought within the last
+                    // 6 months is not ordered as the mandatory —
+                    // the next man in the top 5 is picked instead.
+                    .filter { c ->
+                        !onRematchCooldown(career.fightHistory, c.name, key)
+                    }
                     .firstOrNull()
                 if (mandatory != null) {
                     val rank = world.rankOf(mandatory.name) ?: 500
@@ -2205,6 +2321,65 @@ class GameViewModel : ViewModel() {
                         "${mandatory.name} for the $belt belt."
                     notice = "📜 Mandatory defence ordered — defend " +
                         "the $belt belt!"
+                }
+            }
+        }
+
+        // (5) v2.3 item 54: a title shot, offered TO the player.
+        // Ranked in the top 5 with no belt and no title bout booked,
+        // the highest-rated champion's camp may offer a shot at his
+        // belt — 25% a month. This is the path the owner never saw:
+        // before this, the player could only reach a belt by beating
+        // the champion himself, and the Arrange list almost never
+        // showed the champion. The offer is a CONTENDER challenge
+        // for the belt, so the existing accept/decline rules and the
+        // Challenges screen need no change; accepting books the
+        // fight with the champion's belt at stake (scheduleFight
+        // attaches the opponent's belts).
+        if (competitionsOut.beltsHeld.isEmpty() && career.rank <= 5) {
+            val titleBooked = career.scheduledFights.any {
+                it.beltsAtStake.isNotEmpty()
+            }
+            val titlePending = kept.any {
+                it.kind == ChallengeKind.CONTENDER && it.beltOrg != null
+            }
+            if (!titleBooked && !titlePending &&
+                random.nextDouble() < 0.25
+            ) {
+                val champion = world.belts
+                    .mapNotNull { holder ->
+                        world.fighters.firstOrNull {
+                            it.name == holder.holderName
+                        }?.let { it to holder.org }
+                    }
+                    .sortedByDescending { (fighter, _) -> fighter.rating }
+                    .firstOrNull()
+                if (champion != null) {
+                    val (champ, org) = champion
+                    val champRank = world.rankOf(champ.name) ?: 500
+                    kept += Challenge(
+                        challengerName = champ.name,
+                        challengerRecord = recordOf(champ),
+                        challengerRank = champRank,
+                        kind = ChallengeKind.CONTENDER,
+                        beltOrg = org.displayName,
+                        issuedMonth = newMonth,
+                        issuedYear = newYear,
+                        purseOffer = purseFor(champRank, career.followers) * 2
+                    )
+                    challengeNews(
+                        "Title shot! ${champ.name} offers you the " +
+                            "${org.displayName} belt",
+                        "The ${org.displayName} champion's camp has " +
+                            "offered ${career.fighter.name} a shot at " +
+                            "the title. Answer within three months — " +
+                            "a chance like this does not come every month.",
+                        NewsKind.TITLE
+                    )
+                    notes += "Title shot offered: ${champ.name} for " +
+                        "the ${org.displayName} belt."
+                    notice = "🏆 Title shot offered — ${champ.name} " +
+                        "for the ${org.displayName} belt!"
                 }
             }
         }
@@ -2257,7 +2432,9 @@ class GameViewModel : ViewModel() {
                 }
             }
         }
-        val livingPaid = minOf(cash, 200L)
+        // v2.3 item 55: living expenses grow with fame, same rule
+        // as the fighting career.
+        val livingPaid = minOf(cash, livingExpensesFor(current.followers))
         record("Living expenses", -livingPaid)
         val newCash = cash
         _career.value = current.copy(
@@ -2299,7 +2476,7 @@ class GameViewModel : ViewModel() {
     fun availableOpponents(): List<Opponent> {
         val career = _career.value ?: return emptyList()
         val world = _world.value
-        return world.fighters
+        val closest = world.fighters
             .mapIndexedNotNull { index, rosterFighter ->
                 if (rosterFighter.retired || rosterFighter.peakEnd < world.year) {
                     null
@@ -2314,7 +2491,36 @@ class GameViewModel : ViewModel() {
                 career.scheduledFights.none { it.opponentName == opponent.name }
             }
             .take(8)
-            .sortedBy { it.rank }
+        // v2.3 item 54: a top-10 fighter can always reach the
+        // champions. The 8 closest men by rank almost never include
+        // the champion (9 places away), so the call-out rule that
+        // already allows challenging him from the top 10 was
+        // unreachable in the Arrange list — the belt holders are
+        // appended here when ranked in the top 10.
+        val withChampions = if (career.rank <= 10) {
+            val holderNames = world.belts.map { it.holderName }.toSet()
+            val extra = world.fighters
+                .mapIndexedNotNull { index, rosterFighter ->
+                    if (rosterFighter.name !in holderNames ||
+                        rosterFighter.retired ||
+                        rosterFighter.peakEnd < world.year
+                    ) {
+                        null
+                    } else {
+                        rosterFighter.toOpponent(index + 1, world.year)
+                    }
+                }
+                .filter { opponent ->
+                    closest.none { it.name == opponent.name } &&
+                        career.scheduledFights.none {
+                            it.opponentName == opponent.name
+                        }
+                }
+            closest + extra
+        } else {
+            closest
+        }
+        return withChampions.sortedBy { it.rank }
     }
 
     /** Opponents the player may call out: rank-gated and logical. */
@@ -2895,6 +3101,676 @@ class GameViewModel : ViewModel() {
         }
     }
 
+    // ================= v2.3 (0.7.3) =================
+    // Round-by-round decisions, live round stats, matchup and
+    // checklist, championship roadmap, competition brackets,
+    // projected training gains, the rematch button, the item-51
+    // rematch cooldown, the item-54 title-shot paths, the item-55
+    // big buys, and the item-56 mailbox (via coachMailboxForCareer).
+
+    /** v2.3 idea 1: the player's between-rounds decision. The
+     * engine reads session.roundPlan in the next simulateRound
+     * and clears it there; this only records the choice. */
+    fun applyRoundPlan(plan: RoundPlan) {
+        val session = _fightSession.value ?: return
+        _fightSession.value = session.copy(roundPlan = plan)
+    }
+
+    /** v2.3 idea 3: why this opponent is dangerous, in plain
+     * language — style against style, then the two biggest stat
+     * gaps, then a verdict. Danger follows the rating gap and the
+     * style edge together. */
+    fun styleMatchup(opponent: Opponent): StyleMatchup {
+        val career = _career.value
+        val player = career?.fighter
+        val playerStyle = player?.style ?: Style.BOXER_PUNCHER
+        val (edgeLine, edge) = when (playerStyle to opponent.style) {
+            Style.SLUGGER to Style.OUT_BOXER -> "You walk him down — " +
+                "he cannot run forever." to 1
+            Style.OUT_BOXER to Style.SLUGGER -> "He is built to hunt " +
+                "you down — he walks through jabs to land bombs." to -1
+            Style.OUT_BOXER to Style.COUNTER_PUNCHER -> "He needs you " +
+                "to come to him — and you will not." to 1
+            Style.COUNTER_PUNCHER to Style.OUT_BOXER -> "He stays long " +
+                "and will not walk into your traps." to -1
+            Style.COUNTER_PUNCHER to Style.SLUGGER -> "He throws wide " +
+                "and wild — every miss is your opening." to 1
+            Style.SLUGGER to Style.COUNTER_PUNCHER -> "He waits for " +
+                "your mistakes and punishes them." to -1
+            Style.BOXER_PUNCHER to Style.BOXER_PUNCHER -> "Same style " +
+                "— this one is decided by who wants it more." to 0
+            else -> if (playerStyle == opponent.style) {
+                "Same style — this one is decided by who wants " +
+                    "it more." to 0
+            } else {
+                "He is a ${opponent.style.displayName} — " +
+                    "${opponent.style.description}" to 0
+            }
+        }
+        val lines = mutableListOf<String>()
+        lines += "He is a ${opponent.style.displayName}: " +
+            "${opponent.style.description}"
+        lines += "You are a ${playerStyle.displayName} — $edgeLine"
+        if (player != null) {
+            val gaps = AttributeKey.entries.map { key ->
+                key to (opponent.attributes.value(key) -
+                    player.attributes.value(key))
+            }.sortedByDescending { kotlin.math.abs(it.second) }
+                .take(2)
+            for ((key, gap) in gaps) {
+                val opp = opponent.attributes.value(key)
+                val mine = player.attributes.value(key)
+                when {
+                    gap >= 8 -> lines += "His ${key.displayName} " +
+                        "($opp) is well above yours ($mine) — respect it."
+                    gap >= 4 -> lines += "His ${key.displayName} " +
+                        "($opp) edges yours ($mine)."
+                    gap <= -8 -> lines += "Your ${key.displayName} " +
+                        "($mine) is well above his ($opp) — use it."
+                    gap <= -4 -> lines += "Your ${key.displayName} " +
+                        "($mine) edges his ($opp)."
+                }
+            }
+        }
+        lines += "${opponent.name} is ${opponent.recordText()}, " +
+            "ranked #${opponent.rank}."
+        val playerRating = if (player != null) {
+            AttributeKey.entries.sumOf {
+                player.attributes.value(it)
+            } / AttributeKey.entries.size
+        } else {
+            70
+        }
+        val gap = opponent.rating - playerRating
+        val danger = when {
+            gap >= 8 || (gap >= 4 && edge < 0) -> MatchupDanger.HIGH
+            gap <= -8 || (gap <= -4 && edge > 0) -> MatchupDanger.LOW
+            else -> MatchupDanger.EVEN
+        }
+        val verdict = when (danger) {
+            MatchupDanger.HIGH -> "A hard night. Win it with the " +
+                "game plan, not a brawl."
+            MatchupDanger.LOW -> "You should win this one — but " +
+                "never switch off."
+            MatchupDanger.EVEN -> "A fair fight. Small things " +
+                "decide it."
+        }
+        return StyleMatchup(
+            playerStyle = playerStyle,
+            opponentStyle = opponent.style,
+            lines = lines,
+            verdict = verdict,
+            danger = danger
+        )
+    }
+
+    /** v2.3 idea 4: fight preparation, READY or NEEDS ATTENTION.
+     * Strategy is genuinely not set until fight week, so it always
+     * reads as not yet on this screen — that is honest, not a bug:
+     * the coach sets it after the weigh-in. There is no weight-cut
+     * mechanic in the game, so condition is the physical-readiness
+     * line (see the honest gaps in BUILD-LOG section 24). */
+    fun fightChecklist(
+        fight: ScheduledFight,
+        opponent: Opponent
+    ): List<PrepChecklistItem> {
+        val career = _career.value ?: return emptyList()
+        return listOf(
+            PrepChecklistItem(
+                label = "Camp done this month",
+                ready = career.campDoneThisMonth,
+                detail = if (career.campDoneThisMonth) {
+                    "You trained this month."
+                } else {
+                    "No camp yet this month — start one before " +
+                        "fight night."
+                }
+            ),
+            PrepChecklistItem(
+                label = "Sparring matched his style",
+                ready = career.lastCampSparringStyle ==
+                    opponent.style.name,
+                detail = if (career.lastCampSparringStyle ==
+                    opponent.style.name
+                ) {
+                    "You sparred a ${opponent.style.displayName} — " +
+                        "just like him."
+                } else {
+                    "No sparring against a " +
+                        "${opponent.style.displayName} yet — camp " +
+                        "with one who fights like him."
+                }
+            ),
+            PrepChecklistItem(
+                label = "No injury",
+                ready = career.injury == null,
+                detail = if (career.injury == null) {
+                    "Fit and ready."
+                } else {
+                    "Healing from " +
+                        "${career.injury!!.type.displayName.lowercase()} " +
+                        "— ${career.injury!!.monthsLeft} month(s) left."
+                }
+            ),
+            PrepChecklistItem(
+                label = "Fighting shape",
+                ready = career.condition >= 50,
+                detail = "Condition ${career.condition}% — " +
+                    if (career.condition >= 50) {
+                        "sharp enough for fight night."
+                    } else {
+                        "camp to sharpen up before the fight."
+                    }
+            ),
+            PrepChecklistItem(
+                label = "Strategy set",
+                ready = false,
+                detail = "Set in fight week, after the weigh-in — " +
+                    "the coach walks you through it."
+            )
+        )
+    }
+
+    /** v2.3 idea 5 (and item 54): the championship roadmap — where
+     * the player stands, who is next, and what each belt needs.
+     * The man directly above is the roster fighter at index
+     * rank - 2 (the roster is rank-ordered and the player's rank
+     * counts him among the same 300); it is an approximation, not
+     * a live re-sort — see BUILD-LOG section 24. */
+    fun championshipRoadmap(): ChampionshipRoadmap {
+        val career = _career.value
+        val world = _world.value
+        val rank = career?.rank ?: 500
+        val record = career?.fighter?.record?.display() ?: "0-0 (0)"
+        val beltsHeld = career?.competitions?.beltsHeld ?: emptyList()
+        val nextTarget = if (rank > 1) {
+            world.fighters.getOrNull((rank - 2).coerceAtLeast(0))
+        } else {
+            null
+        }
+        val nextTargetNote = if (nextTarget != null) {
+            "Beat #${nextTarget.rank} ${nextTarget.name} " +
+                "(${nextTarget.wins}-${nextTarget.losses}, " +
+                "${nextTarget.kos} KOs) to climb to #${rank - 1}."
+        } else {
+            "You are #1 in the world — defend the throne."
+        }
+        val beltRows = MAJOR_BELTS.map { org ->
+            when {
+                org in beltsHeld -> RoadmapBeltRow(
+                    org = org,
+                    holderName = career?.fighter?.name ?: "You",
+                    holderRank = rank,
+                    status = "You hold it — defend it"
+                )
+                else -> {
+                    val holder = world.belts.firstOrNull {
+                        it.org == org
+                    }
+                    if (holder == null) {
+                        RoadmapBeltRow(
+                            org = org,
+                            holderName = "Vacant",
+                            holderRank = null,
+                            status = "Vacant — a top-10 fighter can " +
+                                "fight for it"
+                        )
+                    } else {
+                        val holderRank = world.rankOf(holder.holderName)
+                        RoadmapBeltRow(
+                            org = org,
+                            holderName = holder.holderName,
+                            holderRank = holderRank,
+                            status = if (holderRank != null) {
+                                "Beat #$holderRank ${holder.holderName} " +
+                                    "to take it"
+                            } else {
+                                "Held by ${holder.holderName} — beat " +
+                                    "him to take it"
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        val undisputedNote = if (beltsHeld.size == 4) {
+            "UNDISPUTED CHAMPION — all four belts are yours."
+        } else {
+            "Undisputed: ${beltsHeld.size}/4 belts."
+        }
+        val rankNotes = buildList {
+            if (rank <= 10) {
+                add("Top 10 — title shots are open: call out the " +
+                    "champion, or fight for a vacant belt.")
+            }
+            if (rank <= 8) {
+                add("Top 8 — the Champions Tournament invites you " +
+                    "in April.")
+            }
+            if (rank <= 5) {
+                add("Top 5 — the champion's camp may offer you a " +
+                    "title shot.")
+            }
+            if (rank == 1) {
+                add("Champion — every contender wants your belts.")
+            }
+        }
+        return ChampionshipRoadmap(
+            rank = rank,
+            record = record,
+            beltsHeld = beltsHeld,
+            nextTargetName = nextTarget?.name,
+            nextTargetRank = nextTarget?.rank,
+            nextTargetNote = nextTargetNote,
+            beltRows = beltRows,
+            undisputedNote = undisputedNote,
+            rankNotes = rankNotes
+        )
+    }
+
+    /** v2.3 idea 7: visual competition brackets — the player's
+     * route to the final, round by round. A round is WON/LOST from
+     * its fight poster, BOOKED from the scheduled fight, NEXT when
+     * it is the next unplayed round, LOCKED until the round before
+     * it is won. Only competitions entered this year are shown. */
+    fun competitionBrackets(): List<CompetitionBracket> {
+        val career = _career.value ?: return emptyList()
+        val year = career.year
+        val posters = career.fightPosters
+        val scheduled = career.scheduledFights
+        fun posterFor(month: Int): FightPoster? =
+            posters.firstOrNull { it.month == month && it.year == year }
+        fun bookedFor(tag: String): ScheduledFight? =
+            scheduled.firstOrNull { it.tournamentTag == tag }
+        fun roundFromPoster(
+            label: String, month: Int, tag: String,
+            previousWon: Boolean, prevLabel: String?
+        ): BracketRound {
+            val poster = posterFor(month)
+            val booked = bookedFor(tag)
+            val result = poster?.result
+            return when {
+                result != null && result.startsWith("W") -> BracketRound(
+                    label = label,
+                    monthLabel = monthName(month),
+                    opponentName = poster.opponentName,
+                    status = BracketRoundStatus.WON,
+                    detail = "Beat ${poster.opponentName}"
+                )
+                result != null && result.startsWith("L") -> BracketRound(
+                    label = label,
+                    monthLabel = monthName(month),
+                    opponentName = poster.opponentName,
+                    status = BracketRoundStatus.LOST,
+                    detail = "Lost to ${poster.opponentName}"
+                )
+                booked != null -> BracketRound(
+                    label = label,
+                    monthLabel = monthName(month),
+                    opponentName = booked.opponentName,
+                    status = BracketRoundStatus.BOOKED,
+                    detail = "vs ${booked.opponentName} — booked"
+                )
+                !previousWon -> BracketRound(
+                    label = label,
+                    monthLabel = monthName(month),
+                    opponentName = null,
+                    status = BracketRoundStatus.LOCKED,
+                    detail = if (prevLabel != null) {
+                        "Win the $prevLabel to reach this"
+                    } else {
+                        "Not reached yet"
+                    }
+                )
+                else -> BracketRound(
+                    label = label,
+                    monthLabel = monthName(month),
+                    opponentName = null,
+                    status = BracketRoundStatus.NEXT,
+                    detail = "Your next bout"
+                )
+            }
+        }
+        val brackets = mutableListOf<CompetitionBracket>()
+        val cup = career.competitions.cup
+        if (cup.stage != CupStage.NOT_ENTERED && cup.year == year) {
+            val qf = roundFromPoster(
+                "Quarter-final", 1, "CUP_QF", true, null
+            )
+            val sf = roundFromPoster(
+                "Semi-final", 2, "CUP_SF",
+                qf.status == BracketRoundStatus.WON, "quarter-final"
+            )
+            val final = roundFromPoster(
+                "Final", 3, "CUP_FINAL",
+                sf.status == BracketRoundStatus.WON, "semi-final"
+            )
+            // A missed bout (forfeit) leaves no poster: the first
+            // unplayed round of a finished run is the lost one.
+            val rounds = listOf(qf, sf, final).let { list ->
+                if (cup.stage == CupStage.OUT) {
+                    val lostIdx = list.indexOfFirst {
+                        it.status == BracketRoundStatus.LOST
+                    }
+                    if (lostIdx == -1) {
+                        val firstOpen = list.indexOfFirst {
+                            it.status == BracketRoundStatus.NEXT ||
+                                it.status == BracketRoundStatus.LOCKED
+                        }
+                        if (firstOpen >= 0) {
+                            list.mapIndexed { idx, round ->
+                                if (idx == firstOpen) {
+                                    round.copy(
+                                        status = BracketRoundStatus.LOST,
+                                        detail = "Missed the bout — out."
+                                    )
+                                } else {
+                                    round
+                                }
+                            }
+                        } else {
+                            list
+                        }
+                    } else {
+                        list
+                    }
+                } else {
+                    list
+                }
+            }
+            brackets += CompetitionBracket(
+                title = "Knockout Cup",
+                rounds = rounds,
+                prizeNote = if (cup.stage == CupStage.WON) {
+                    "Cup winner — $2,000 and the trophy."
+                } else {
+                    "Win three fights in January, February and " +
+                        "March — $2,000 for the winner."
+                }
+            )
+        }
+        val tourney = career.competitions.tournament
+        if (tourney.stage != TournamentStage.NOT_ENTERED &&
+            tourney.year == year
+        ) {
+            val invited = tourney.stage == TournamentStage.INVITED
+            val lockDetail = "Answer the invite to enter"
+            fun groupRound(
+                label: String, month: Int, tag: String,
+                won: Boolean, lost: Boolean, previousWon: Boolean
+            ): BracketRound {
+                val poster = posterFor(month)
+                val booked = bookedFor(tag)
+                val result = poster?.result
+                return when {
+                    result != null && result.startsWith("W") -> BracketRound(
+                        label, monthName(month), poster.opponentName,
+                        BracketRoundStatus.WON, "Beat ${poster.opponentName}"
+                    )
+                    result != null && result.startsWith("L") -> BracketRound(
+                        label, monthName(month), poster.opponentName,
+                        BracketRoundStatus.LOST,
+                        "Lost to ${poster.opponentName}"
+                    )
+                    booked != null -> BracketRound(
+                        label, monthName(month), booked.opponentName,
+                        BracketRoundStatus.BOOKED,
+                        "vs ${booked.opponentName} — booked"
+                    )
+                    invited -> BracketRound(
+                        label, monthName(month), null,
+                        BracketRoundStatus.LOCKED, lockDetail
+                    )
+                    won -> BracketRound(
+                        label, monthName(month),
+                        poster?.opponentName, BracketRoundStatus.WON,
+                        if (poster != null) {
+                            "Beat ${poster.opponentName}"
+                        } else {
+                            "Won"
+                        }
+                    )
+                    lost -> BracketRound(
+                        label, monthName(month),
+                        poster?.opponentName, BracketRoundStatus.LOST,
+                        if (poster != null) {
+                            "Lost to ${poster.opponentName}"
+                        } else {
+                            "Lost"
+                        }
+                    )
+                    !previousWon -> BracketRound(
+                        label, monthName(month), null,
+                        BracketRoundStatus.LOCKED,
+                        "Win the group bout before this to reach it"
+                    )
+                    else -> BracketRound(
+                        label, monthName(month), null,
+                        BracketRoundStatus.NEXT, "Your next bout"
+                    )
+                }
+            }
+            val bout1 = groupRound(
+                "Group bout 1", 5, "CHAMP_GROUP_1",
+                won = tourney.groupWins >= 1,
+                lost = tourney.groupBouts >= 1 && tourney.groupWins == 0,
+                previousWon = true
+            )
+            val bout2 = groupRound(
+                "Group bout 2", 6, "CHAMP_GROUP_2",
+                won = tourney.groupWins >= 2,
+                lost = tourney.groupBouts >= 2 && tourney.groupWins == 1,
+                previousWon = bout1.status == BracketRoundStatus.WON
+            )
+            val finalWon = tourney.stage == TournamentStage.WON
+            val finalLost = tourney.stage == TournamentStage.OUT &&
+                tourney.groupBouts >= 2 && tourney.groupWins >= 2
+            val final = groupRound(
+                "Final", 7, "CHAMP_FINAL",
+                won = finalWon, lost = finalLost,
+                previousWon = bout2.status == BracketRoundStatus.WON
+            )
+            brackets += CompetitionBracket(
+                title = "Champions Tournament",
+                rounds = listOf(bout1, bout2, final),
+                prizeNote = if (tourney.stage == TournamentStage.WON) {
+                    "Champion of Champions — $5,000 and the trophy."
+                } else {
+                    "Two group bouts in May and June, then the July " +
+                        "final — $5,000 for the winner."
+                }
+            )
+        }
+        val nations = career.competitions.nations
+        if (nations.stage != NationsStage.NOT_ENTERED &&
+            nations.year == year
+        ) {
+            val calledUp = nations.stage == NationsStage.CALLED_UP
+            val semi = if (calledUp) {
+                BracketRound(
+                    "Semi-final", monthName(11), null,
+                    BracketRoundStatus.LOCKED,
+                    "Answer the call-up to enter"
+                )
+            } else {
+                roundFromPoster(
+                    "Semi-final", 11, "NATIONS_SEMI", true, null
+                )
+            }
+            val final = if (calledUp) {
+                BracketRound(
+                    "Final", monthName(12), null,
+                    BracketRoundStatus.LOCKED,
+                    "Answer the call-up to enter"
+                )
+            } else {
+                roundFromPoster(
+                    "Final", 12, "NATIONS_FINAL",
+                    semi.status == BracketRoundStatus.WON, "semi-final"
+                )
+            }
+            brackets += CompetitionBracket(
+                title = "Nations Cup",
+                rounds = listOf(semi, final),
+                prizeNote = if (nations.stage == NationsStage.WON) {
+                    "World champions — your country holds the cup."
+                } else {
+                    "Semi-final in November, final in December — " +
+                        "your country against the world."
+                }
+            )
+        }
+        return brackets
+    }
+
+    /** v2.3 idea 6: projected training gains BEFORE committing.
+     * Built on campBaseDeltas — the same deterministic gains
+     * runCamp uses — plus the trainer-bond bonus, at full drill
+     * effort (drill factor 1.0). Drills in camp can only lower
+     * the number, and a great sparring session can add a little
+     * more; the UI says so. Returns current -> projected per
+     * attribute, only for attributes that actually move. */
+    fun previewCampGains(
+        focus: CampFocus,
+        length: CampLength,
+        sparringStyle: Style?
+    ): Map<AttributeKey, Pair<Int, Int>> {
+        val career = _career.value ?: return emptyMap()
+        val opponentStyle = _fightSession.value?.opponent?.style
+            ?: nextScheduledFight()?.opponentStyle
+        val base = campBaseDeltas(
+            focus, length, sparringStyle, opponentStyle,
+            career.trainer, career.gymLevel
+        )
+        val newBond = if (career.trainer != null) {
+            (career.trainerBond + 2).coerceAtMost(100)
+        } else {
+            career.trainerBond
+        }
+        val bondBonus = newBond / 25
+        val attrs = career.fighter.attributes
+        return base.mapValues { (key, gain) ->
+            val projected = if (gain > 0) gain + bondBonus else gain
+            val current = attrs.value(key)
+            current to (current + projected).coerceIn(1, 99)
+        }.filter { (_, pair) -> pair.first != pair.second }
+    }
+
+    /** v2.3 idea 8: the rematch button books the rematch right
+     * here — no preselect, no extra screen. Replaces demandRematch
+     * (deleted): same +15 bad blood and the same news line, then
+     * the normal scheduling rules (1 month out, 2 for a title or
+     * real bad blood, never two fights in the same month, one
+     * booking per opponent). */
+    fun scheduleRematch(opponentName: String) {
+        val career = _career.value ?: return
+        val roster = _world.value.fighters
+            .mapIndexedNotNull { index, rf ->
+                if (rf.name == opponentName) {
+                    rf.toOpponent(index + 1, career.year)
+                } else {
+                    null
+                }
+            }.firstOrNull() ?: return
+        _career.value = career.copy(
+            rivalries = updateRivalry(
+                career.rivalries,
+                opponentName,
+                (badBloodWith(opponentName) + 15).coerceAtMost(100)
+            )
+        )
+        scheduleFight(roster)
+        val world = _world.value
+        _world.value = world.copy(
+            news = listOf(
+                NewsItem(
+                    month = world.month,
+                    year = world.year,
+                    headline = "${career.fighter.name} demands a " +
+                        "rematch with $opponentName",
+                    body = "The bad blood is not settled. " +
+                        "${career.fighter.name} wants him again.",
+                    kind = NewsKind.GENERAL
+                )
+            ) + world.news
+        )
+        autosave()
+    }
+
+    /** v2.3 item 55: buy a big purchase. One-time, half back on
+     * resale, fans and legacy on the spot. Mirrors buyLuxury: the
+     * game's net worth counts the spend (see buyHome/buyLuxury),
+     * so a big buy lowers net worth by its price — the reward is
+     * followers and legacy, not the balance sheet. */
+    fun buyBigBuy(defId: String): Boolean {
+        val career = _career.value ?: return false
+        if (defId in career.bigBuysOwned) return false
+        val def = BIG_BUY_DEFS.find { it.id == defId } ?: return false
+        if (career.cash < def.cost) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Bought big buy — ${def.name}", -def.cost
+        )
+        _career.value = career.copy(
+            cash = posted.second,
+            moneyLedger = posted.first,
+            netWorth = career.netWorth - def.cost,
+            bigBuysOwned = career.bigBuysOwned + defId,
+            followers = career.followers + def.followers
+        )
+        val world = _world.value
+        _world.value = world.copy(
+            news = listOf(
+                NewsItem(
+                    month = world.month,
+                    year = world.year,
+                    headline = "${career.fighter.name} buys " +
+                        "the ${def.name}",
+                    body = "The champion's life, in full view — " +
+                        "${def.followers} new fans followed the " +
+                        "purchase.",
+                    kind = NewsKind.MONEY
+                )
+            ) + world.news
+        )
+        autosave()
+        return true
+    }
+
+    /** v2.3 item 55: sell a big purchase for half what it cost.
+     * Fans stay won. Mirrors sellLuxury. */
+    fun sellBigBuy(defId: String): Boolean {
+        val career = _career.value ?: return false
+        if (defId !in career.bigBuysOwned) return false
+        val def = BIG_BUY_DEFS.find { it.id == defId } ?: return false
+        val value = bigBuySellValue(def)
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Sold big buy — ${def.name}", value
+        )
+        _career.value = career.copy(
+            cash = posted.second,
+            moneyLedger = posted.first,
+            netWorth = career.netWorth + value,
+            bigBuysOwned = career.bigBuysOwned - defId
+        )
+        autosave()
+        return true
+    }
+
+    /** v2.3 item 56: the coach's mailbox for the dashboard —
+     * the same next-action logic as the coach card, via
+     * coachMailboxForCareer, so the two can never disagree. */
+    fun coachMailbox(): List<MailboxItem> {
+        val career = _career.value ?: return emptyList()
+        return coachMailboxForCareer(
+            career = career,
+            dueFight = dueScheduledFight(),
+            nextFight = nextScheduledFight(),
+            pressConferenceAvailable = pressConferenceAvailable()
+        )
+    }
+
     /**
      * Applies the finished fight to the career and the world: record, money,
      * rank, followers, condition, the opponent's record, rivalries, and news.
@@ -3067,6 +3943,7 @@ class GameViewModel : ViewModel() {
             winStreak = newWinStreak,
             consecutiveLosses = newLosses,
             campDoneThisMonth = false,
+            lastCampSparringStyle = null,
             // v2 challenges: a rematch demand lands with the result.
             challenges = if (rematchChallenge != null) {
                 career.challenges + rematchChallenge
@@ -3216,6 +4093,17 @@ class GameViewModel : ViewModel() {
                     kind = NewsKind.TITLE
                 )
             }
+        }
+        // v2.3 item 54: the world must remember the PLAYER holds a
+        // belt. Before this, winning a belt only removed the old
+        // holder from the world list and never wrote the player in,
+        // so the next month's belt repair crowned a roster fighter
+        // as holder of the player's belt — the game itself forgot
+        // the player was champion, and no defence was ever ordered
+        // for a belt the world thought someone else held.
+        for (org in newBeltsHeld) {
+            worldBelts.removeAll { it.org == org }
+            worldBelts += BeltHolder(org, career.fighter.name)
         }
         // Milestone 6 (v2): the first belt is the trainer's moment too.
         val firstTitleWon = career.competitions.beltsHeld.isEmpty() &&
@@ -3907,6 +4795,10 @@ class GameViewModel : ViewModel() {
                 .coerceAtLeast(0),
             injury = result.injury ?: career.injury,
             campDoneThisMonth = true,
+            // v2.3: the sparring partner's style is remembered, so
+            // the fight preparation checklist can say whether this
+            // camp sparred against the next opponent's style.
+            lastCampSparringStyle = sparringStyle?.name,
             trainerBond = newBond
         )
         return adjusted
@@ -4676,33 +5568,6 @@ class GameViewModel : ViewModel() {
         val career = _career.value ?: return
         _career.value = career.copy(
             stable = career.stable.filter { it.name != name }
-        )
-    }
-
-    /** Demands a rematch: heat rises and the opponent is pre-selected. */
-    fun demandRematch(opponentName: String) {
-        val career = _career.value ?: return
-        _career.value = career.copy(
-            rivalries = updateRivalry(
-                career.rivalries,
-                opponentName,
-                (badBloodWith(opponentName) + 15).coerceAtMost(100)
-            )
-        )
-        _preselectedOpponent.value = opponentName
-        val world = _world.value
-        _world.value = world.copy(
-            news = listOf(
-                NewsItem(
-                    month = world.month,
-                    year = world.year,
-                    headline = "${career.fighter.name} demands a " +
-                        "rematch with $opponentName",
-                    body = "The bad blood is not settled. " +
-                        "${career.fighter.name} wants him again.",
-                    kind = NewsKind.GENERAL
-                )
-            ) + world.news
         )
     }
 
