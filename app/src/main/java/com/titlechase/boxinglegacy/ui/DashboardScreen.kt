@@ -1,6 +1,8 @@
 package com.titlechase.boxinglegacy.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,8 +38,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.CareerState
+import com.titlechase.boxinglegacy.model.ChampionshipRoadmap
 import com.titlechase.boxinglegacy.model.WorldState
 import com.titlechase.boxinglegacy.model.careerGoals
+import com.titlechase.boxinglegacy.state.MailboxItem
 import com.titlechase.boxinglegacy.state.NextAction
 import com.titlechase.boxinglegacy.state.NextActionType
 import com.titlechase.boxinglegacy.state.nextActionForCareer
@@ -191,6 +197,17 @@ private val MENU_GROUPS = listOf(
  * dp over until one is dismissed; at larger font sizes the pinned
  * Advance Month can also sit below the fold. Zero scrolling is
  * promised at the default font on phones at least 360x640dp.
+ *
+ * v2.3 (item 56) height note: the journey card (~76dp) and the
+ * mailbox card (~44dp empty, ~36dp per item when full) sit between
+ * the stats and the hubs, on top of the budget above. The goals
+ * strip now hides while the mailbox has items, which buys back
+ * one line — but with 3+ mailbox items the dashboard still runs
+ * over on a 360x640dp phone at the default font, and Advance
+ * Month can sit below the fold until items are answered. That is
+ * the honest trade: the mailbox only grows when things genuinely
+ * need the player, and answering them shrinks it again. Nothing
+ * here scrolls, by design.
  */
 @Composable
 fun DashboardScreen(
@@ -222,7 +239,21 @@ fun DashboardScreen(
     /** v2.2: carries the next action out. MainActivity maps each
      * action type to its screen — the same mapping the persistent
      * assistant bar uses, so card and bar always agree. */
-    onNextAction: (NextActionType) -> Unit = {}
+    onNextAction: (NextActionType) -> Unit = {},
+    /** v2.3 (item 56): the championship journey, computed by
+     * MainActivity. Null hides the journey card, so the dashboard
+     * still works before the roadmap is wired. */
+    roadmap: ChampionshipRoadmap? = null,
+    /** v2.3 (item 56): the coach's mailbox, computed by
+     * MainActivity from the live career state. */
+    mailbox: List<MailboxItem> = emptyList(),
+    /** v2.3 (item 56): a mailbox row's button jumps straight to
+     * the right screen — MainActivity maps each action type, the
+     * same mapping the coach card uses. */
+    onMailboxAction: (NextActionType) -> Unit = {},
+    /** v2.3 (item 56): tapping the journey card opens the
+     * Competitions screen, where the full roadmap lives. */
+    onJourneyClick: () -> Unit = {}
 ) {
     val fighter = career.fighter
     val trainer = career.trainer
@@ -288,9 +319,12 @@ fun DashboardScreen(
     val openGoalsCount = careerGoals(career, world)
         .count { !it.isComplete }
     // Transient banners take the goals strip's room while showing.
+    // The mailbox takes it too when it has items: the strip is one
+    // line, and the two new cards below already cost height on a
+    // small phone (see the v2.3 note in the header comment).
     val showGoalsStrip = pendingChallenge == null &&
         career.latestAward == null && career.newRecords.isEmpty() &&
-        openGoalsCount > 0
+        openGoalsCount > 0 && mailbox.isEmpty()
 
     Column(
         modifier = Modifier
@@ -520,6 +554,17 @@ fun DashboardScreen(
                 modifier = Modifier.weight(1f)
             )
         }
+
+        // v2.3 (item 56): the career as a journey, then the
+        // coach's mailbox — below the coach card, above the hubs.
+        // Both are compact and never scroll internally.
+        if (roadmap != null) {
+            JourneyCard(roadmap = roadmap, onClick = onJourneyClick)
+        }
+        CoachMailboxCard(
+            mailbox = mailbox,
+            onAction = onMailboxAction
+        )
 
         // Goals strip, one line only — and only when no transient
         // banner is taking its room (see showGoalsStrip above).
@@ -812,6 +857,167 @@ private fun BannerRow(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
+        }
+    }
+}
+
+/** v2.3 (item 56): the career as a simple journey — three lines
+ * maximum, Gold title, the whole card tappable to the full
+ * roadmap on the Competitions screen. */
+@Composable
+private fun JourneyCard(
+    roadmap: ChampionshipRoadmap,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
+        border = BorderStroke(1.dp, Gold.copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(
+            containerColor = NavySurface
+        ),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = "🗺️ YOUR JOURNEY",
+                color = Gold,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Rank #${roadmap.rank} · ${roadmap.record} · " +
+                    "Belts ${roadmap.beltsHeld.size}/4",
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Next: ${roadmap.nextTargetNote}",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = roadmap.undisputedNote,
+                color = TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** v2.3 (item 56): the coach's mailbox — always shown. A Gold
+ * count badge while anything is pending; one compact row per
+ * item (bold title, smaller WHY, small jump button), or a single
+ * all-clear line when empty. No scrolling inside the card. */
+@Composable
+private fun CoachMailboxCard(
+    mailbox: List<MailboxItem>,
+    onAction: (NextActionType) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, Gold.copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(
+            containerColor = NavySurface
+        ),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "📬 COACH'S MAILBOX",
+                    color = Gold,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (mailbox.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .background(Gold, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${mailbox.size}",
+                            color = Color.Black,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            if (mailbox.isEmpty()) {
+                Text(
+                    text = "All clear — nothing needs you right now.",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                for (item in mailbox) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = item.why,
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = { onAction(item.action) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Gold,
+                                contentColor = Color.Black
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(
+                                horizontal = 8.dp, vertical = 0.dp
+                            ),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text(
+                                text = item.actionLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

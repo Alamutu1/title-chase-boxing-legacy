@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.titlechase.boxinglegacy.model.AttributeKey
 import com.titlechase.boxinglegacy.model.CampFocus
 import com.titlechase.boxinglegacy.model.CampLength
 import com.titlechase.boxinglegacy.model.CampResult
@@ -52,7 +53,11 @@ fun TrainingCampScreen(
     onRunCamp: (CampFocus, CampLength, Style?, Int?) -> CampResult?,
     onBack: () -> Unit,
     /** v2 scheduling: the man this camp is building towards. */
-    opponentName: String? = null
+    opponentName: String? = null,
+    /** v2.3: projected gains for the current picks. Defaults to no
+     * preview so existing callers keep compiling. */
+    onPreviewGains: (CampFocus, CampLength, Style?) -> Map<AttributeKey, Pair<Int, Int>> =
+        { _, _, _ -> emptyMap() }
 ) {
     var focus by remember { mutableStateOf(CampFocus.POWER) }
     var length by remember { mutableStateOf(CampLength.FOUR_WEEKS) }
@@ -237,6 +242,53 @@ fun TrainingCampScreen(
                         modifier = Modifier.padding(12.dp)
                     )
                 }
+            }
+
+            // v2.3: projected gains for the current picks, before the
+            // player commits. The preview includes the trainer-bond
+            // bonus but not the drill factor or a camp incident, so
+            // the note underneath says so. Gains first, then losses.
+            val previewRows = onPreviewGains(focus, length, sparring)
+                .entries
+                .mapNotNull { (key, values) ->
+                    val delta = values.second - values.first
+                    if (delta == 0) null else Triple(key, values, delta)
+                }
+                .sortedByDescending { it.third }
+            if (previewRows.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "PROJECTED GAINS",
+                    color = Gold,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                for ((key, values, delta) in previewRows) {
+                    Text(
+                        text = "${key.displayName} ${values.first} → " +
+                            "${values.second} " +
+                            if (delta > 0) {
+                                "(+$delta)"
+                            } else {
+                                "(−${-delta})"
+                            },
+                        color = if (delta > 0) {
+                            Color(0xFF66BB6A)
+                        } else {
+                            Color(0xFFE53935)
+                        },
+                        fontSize = 14.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Projected before you commit — nail the " +
+                        "drills in camp to get the full gain shown " +
+                        "here, and a great sparring session can add " +
+                        "a little more.",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(4.dp))

@@ -28,7 +28,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.titlechase.boxinglegacy.model.BUSINESS_DEFS
+import com.titlechase.boxinglegacy.model.BIG_BUY_DEFS
 import com.titlechase.boxinglegacy.model.BuzzTier
 import com.titlechase.boxinglegacy.model.CareerState
 import com.titlechase.boxinglegacy.model.GymLevel
@@ -41,6 +41,7 @@ import com.titlechase.boxinglegacy.model.StaffLevel
 import com.titlechase.boxinglegacy.model.Trainer
 import com.titlechase.boxinglegacy.model.TrainerTier
 import com.titlechase.boxinglegacy.model.WorldState
+import com.titlechase.boxinglegacy.model.bigBuySellValue
 import com.titlechase.boxinglegacy.model.businessIncome
 import com.titlechase.boxinglegacy.model.businessSellValue
 import com.titlechase.boxinglegacy.model.businessUpgradeCost
@@ -64,7 +65,7 @@ import com.titlechase.boxinglegacy.ui.theme.compactNumber
 /**
  * Finance (own layout and wording), built deep: net worth card, a
  * visible Money Sense grade that reacts to the player's real money
- * state, and THIRTEEN functional tabs. Every tab does something real
+ * state, and FOURTEEN functional tabs. Every tab does something real
  * and carries a clear upgrade — no empty tabs, no dead screens:
  *
  * Overview — the money snapshot, monthly money, team shares, assets.
@@ -79,6 +80,8 @@ import com.titlechase.boxinglegacy.ui.theme.compactNumber
  * Property — homes that affect lifestyle and recovery, bought and sold.
  * Luxury — luxury buys that raise reputation and fan buzz but cost
  *   real money: a genuine trade-off.
+ * Big Buys — the champion's shop: mansions, machines and a jet that
+ *   cost millions, win fans, build legacy and cost upkeep.
  * Family — family moments that affect morale and condition, and tie
  *   into the dynasty story (money sent home is remembered).
  * Friends — friendships that affect morale, gym life and opportunities.
@@ -100,6 +103,7 @@ private enum class FinanceTab(val label: String) {
     BUSINESS("Business"),
     PROPERTY("Property"),
     LUXURY("Luxury"),
+    BIG_BUYS("Big Buys"),
     FAMILY("Family"),
     FRIENDS("Friends"),
     HOME("Home"),
@@ -141,7 +145,11 @@ fun FinanceScreen(
     onBack: () -> Unit,
     /** Hires a new manager after the old one moved on. Defaulted so
      * existing callers keep working; MainActivity wires the real one. */
-    onHireManager: (String) -> Boolean = { false }
+    onHireManager: (String) -> Boolean = { false },
+    /** Big Buys callbacks. Defaulted so existing callers keep
+     * working; MainActivity wires the real ones. */
+    onBuyBigBuy: (String) -> Boolean = { false },
+    onSellBigBuy: (String) -> Boolean = { false }
 ) {
     var tab by remember { mutableStateOf(FinanceTab.OVERVIEW) }
     val trainer = career.trainer
@@ -353,6 +361,11 @@ fun FinanceScreen(
                 career = career,
                 onBuyLuxury = onBuyLuxury,
                 onSellLuxury = onSellLuxury
+            )
+            FinanceTab.BIG_BUYS -> FinanceBigBuysTab(
+                career = career,
+                onBuyBigBuy = onBuyBigBuy,
+                onSellBigBuy = onSellBigBuy
             )
             FinanceTab.FAMILY -> FinanceFamilyTab(
                 career = career,
@@ -1259,6 +1272,106 @@ private fun FinanceLuxuryTab(
                 } else {
                     Button(
                         onClick = { onBuyLuxury(def.id) },
+                        enabled = career.cash >= def.cost
+                    ) {
+                        Text(
+                            text = if (career.cash >= def.cost) {
+                                "Buy — ${compactMoney(def.cost)}"
+                            } else {
+                                "Can't afford — ${compactMoney(def.cost)}"
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+/**
+ * Big Buys: the champion's shop — mansions, machines and a jet.
+ * Costs millions, so only a genuinely rich career can afford one.
+ * Every buy wins fans and builds legacy, and costs upkeep every
+ * month; the arena pays a little back. Selling returns half.
+ */
+@Composable
+private fun FinanceBigBuysTab(
+    career: CareerState,
+    onBuyBigBuy: (String) -> Boolean,
+    onSellBigBuy: (String) -> Boolean
+) {
+    Text(
+        text = "Big Buys",
+        color = Gold,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = "The champion's shop — mansions, machines and a jet. " +
+            "These cost millions, so only a genuinely rich career can " +
+            "afford them. Every one wins fans, builds legacy, and " +
+            "costs upkeep every month.",
+        color = TextSecondary,
+        fontSize = 14.sp
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    for (def in BIG_BUY_DEFS) {
+        val owned = def.id in career.bigBuysOwned
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = def.name,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = compactMoney(def.cost),
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(text = def.description, color = TextSecondary, fontSize = 13.sp)
+                Text(
+                    text = "+${def.followers} fans · +${def.legacy} legacy · " +
+                        "upkeep ${compactMoney(def.monthlyUpkeep)}/mo.",
+                    color = Color(0xFF66BB6A),
+                    fontSize = 13.sp
+                )
+                if (def.monthlyIncome > 0L) {
+                    Text(
+                        text = "Pays ${compactMoney(def.monthlyIncome)}/mo.",
+                        color = Color(0xFF66BB6A),
+                        fontSize = 13.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                if (owned) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "OWNED",
+                            color = Gold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedButton(onClick = { onSellBigBuy(def.id) }) {
+                            Text(
+                                text = "Sell — " +
+                                    compactMoney(bigBuySellValue(def))
+                            )
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = { onBuyBigBuy(def.id) },
                         enabled = career.cash >= def.cost
                     ) {
                         Text(

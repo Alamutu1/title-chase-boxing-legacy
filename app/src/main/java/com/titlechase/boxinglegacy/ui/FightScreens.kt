@@ -43,10 +43,13 @@ import com.titlechase.boxinglegacy.model.CornerChoice
 import com.titlechase.boxinglegacy.model.Difficulty
 import com.titlechase.boxinglegacy.model.FightSession
 import com.titlechase.boxinglegacy.model.FightStrategy
+import com.titlechase.boxinglegacy.model.MatchupDanger
 import com.titlechase.boxinglegacy.model.Opponent
+import com.titlechase.boxinglegacy.model.PrepChecklistItem
 import com.titlechase.boxinglegacy.model.ScheduledFight
 import com.titlechase.boxinglegacy.model.StaffLevel
 import com.titlechase.boxinglegacy.model.Style
+import com.titlechase.boxinglegacy.model.StyleMatchup
 import com.titlechase.boxinglegacy.model.WeighInChoice
 import com.titlechase.boxinglegacy.model.experienceLabel
 import com.titlechase.boxinglegacy.model.managerBadge
@@ -1285,7 +1288,12 @@ fun FightDetailScreen(
     // v2.2: forfeit this fight on purpose, from fight week.
     // Null until the coordinator wires it in MainActivity — the
     // button only shows when a handler is passed.
-    onForfeit: (() -> Unit)? = null
+    onForfeit: (() -> Unit)? = null,
+    // v2.3: pre-fight screens. Both optional with defaults so
+    // existing callers keep compiling; the sections below are
+    // hidden when the data is missing, never guessed at.
+    matchup: StyleMatchup? = null,
+    checklist: List<PrepChecklistItem> = emptyList()
 ) {
     // v2.2: fight week is THIS month only. A booking from an
     // earlier month is overdue, and an overdue booking is
@@ -1434,6 +1442,128 @@ fun FightDetailScreen(
                     Text(
                         text = "🔥 Grudge fight — bad blood $badBlood",
                         color = Color(0xFFFF5252),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // v2.3: the trainer's read on why this man is dangerous.
+        // Hidden when the matchup has not been passed in — the
+        // screen never guesses at the numbers.
+        if (matchup != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            val dangerColor = when (matchup.danger) {
+                MatchupDanger.HIGH -> Color(0xFFFF5252)
+                MatchupDanger.EVEN -> Gold
+                MatchupDanger.LOW -> Color(0xFF66BB6A)
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = NavySurface
+                ),
+                border = BorderStroke(1.dp, dangerColor)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "WHY HE IS DANGEROUS",
+                        color = dangerColor,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "You: ${matchup.playerStyle.displayName} " +
+                            "vs Him: ${matchup.opponentStyle.displayName}",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = matchup.danger.label,
+                        color = dangerColor,
+                        fontSize = 14.sp
+                    )
+                    for (line in matchup.lines) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "• $line",
+                            color = TextPrimary,
+                            fontSize = 14.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = matchup.verdict,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // v2.3: what is ready for fight night, and what still
+        // needs doing. Hidden when the checklist is empty.
+        if (checklist.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(16.dp))
+            val readyCount = checklist.count { it.ready }
+            val allReady = readyCount == checklist.size
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = NavySurface
+                )
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "FIGHT PREPARATION",
+                        color = Gold,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    for (item in checklist) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = if (item.ready) {
+                                "✅ READY"
+                            } else {
+                                "⚠️ NEEDS ATTENTION"
+                            },
+                            color = if (item.ready) {
+                                Color(0xFF66BB6A)
+                            } else {
+                                Color(0xFFFFA726)
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = item.label,
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = item.detail,
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = if (allReady) {
+                            "$readyCount of ${checklist.size} ready"
+                        } else {
+                            "Get the rest ready before fight night."
+                        },
+                        color = if (allReady) {
+                            Gold
+                        } else {
+                            TextSecondary
+                        },
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )

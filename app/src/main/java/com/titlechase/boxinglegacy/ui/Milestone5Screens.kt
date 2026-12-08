@@ -21,13 +21,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.AttributeKey
 import com.titlechase.boxinglegacy.model.BeltOrg
+import com.titlechase.boxinglegacy.model.BracketRoundStatus
 import com.titlechase.boxinglegacy.model.CareerState
+import com.titlechase.boxinglegacy.model.ChampionshipRoadmap
+import com.titlechase.boxinglegacy.model.CompetitionBracket
 import com.titlechase.boxinglegacy.model.CupStage
 import com.titlechase.boxinglegacy.model.EntranceMusic
 import com.titlechase.boxinglegacy.model.EntranceStyle
@@ -97,6 +101,145 @@ private fun InfoCard(title: String, lines: List<String>) {
     }
 }
 
+/** v2.3 road to the title: rank, record, belts, next target. */
+@Composable
+private fun RoadmapCard(roadmap: ChampionshipRoadmap) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = NavySurface)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = "ROAD TO THE TITLE",
+                color = Gold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Rank #${roadmap.rank} · Record " +
+                    "${roadmap.record} · Belts " +
+                    "${roadmap.beltsHeld.size}/4",
+                color = Gold,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (roadmap.nextTargetName != null &&
+                roadmap.nextTargetRank != null
+            ) {
+                Text(
+                    text = "Next target: #${roadmap.nextTargetRank} " +
+                        roadmap.nextTargetName,
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+            }
+            if (roadmap.nextTargetNote.isNotBlank()) {
+                Text(
+                    text = roadmap.nextTargetNote,
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+            }
+            for (row in roadmap.beltRows) {
+                Text(
+                    text = "${row.org.displayName} — ${row.status}",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+            }
+            if (roadmap.undisputedNote.isNotBlank()) {
+                Text(
+                    text = roadmap.undisputedNote,
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+            }
+            for (note in roadmap.rankNotes) {
+                Text(
+                    text = "• $note",
+                    color = TextPrimary,
+                    fontSize = 14.sp
+                )
+            }
+        }
+    }
+}
+
+/** v2.3 route to the final: one competition's bracket as a path. */
+@Composable
+private fun BracketCard(bracket: CompetitionBracket) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = NavySurface)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = bracket.title,
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (bracket.prizeNote.isNotBlank()) {
+                Text(
+                    text = bracket.prizeNote,
+                    color = TextSecondary,
+                    fontSize = 14.sp
+                )
+            }
+            for (round in bracket.rounds) {
+                val (icon, iconColor) = when (round.status) {
+                    BracketRoundStatus.WON ->
+                        "✓" to Color(0xFF2ECC71)
+                    BracketRoundStatus.LOST ->
+                        "✗" to Color(0xFFE74C3C)
+                    BracketRoundStatus.BOOKED ->
+                        "📅" to Gold
+                    BracketRoundStatus.NEXT ->
+                        "▶" to Gold
+                    BracketRoundStatus.LOCKED ->
+                        "🔒" to TextSecondary
+                }
+                // The opponent's name is shown when it is known and
+                // the detail line does not already carry it.
+                val detailLine =
+                    if (round.opponentName != null &&
+                        !round.detail.contains(round.opponentName)
+                    ) {
+                        "vs ${round.opponentName} — ${round.detail}"
+                    } else {
+                        round.detail
+                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = icon,
+                        color = iconColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Column {
+                        Text(
+                            text = "${round.label} — ${round.monthLabel}",
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (detailLine.isNotBlank()) {
+                            Text(
+                                text = detailLine,
+                                color = TextSecondary,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * Competitions: the belts, the tournament, the cup and the Nations Cup.
  *
@@ -129,7 +272,9 @@ fun CompetitionsScreen(
     onDeclineTournament: () -> Unit = {},
     onAcceptNations: () -> Unit = {},
     onDeclineNations: () -> Unit = {},
-    onArrangeVacantBelt: (BeltOrg) -> Unit = {}
+    onArrangeVacantBelt: (BeltOrg) -> Unit = {},
+    roadmap: ChampionshipRoadmap? = null,
+    brackets: List<CompetitionBracket> = emptyList()
 ) {
     val comp = career.competitions
     val month = career.month
@@ -195,8 +340,28 @@ fun CompetitionsScreen(
             color = TextSecondary,
             fontSize = 14.sp
         )
+        // v2.3 road to the title: rank, next target, every belt.
+        if (roadmap != null) {
+            RoadmapCard(roadmap)
+        }
+        // v2.3 route to the final: one card per live competition,
+        // rounds as a vertical path from the first bout to the final.
+        if (brackets.isEmpty()) {
+            Text(
+                text = "No competition running — enter the Knockout " +
+                    "Cup in January, or wait for a Champions " +
+                    "Tournament invite in April.",
+                color = TextSecondary,
+                fontSize = 14.sp
+            )
+        } else {
+            SectionTitle(text = "YOUR ROUTE TO THE FINAL")
+            for (bracket in brackets) {
+                BracketCard(bracket)
+            }
+        }
         // v2.2 at a glance: what you are in, your next match, and
-        // what to do next — always at the top, in one place.
+        // what to do next — in one place, below the v2.3 sections.
         val glanceLines = mutableListOf<String>()
         val inNow = mutableListOf<String>()
         if (comp.tournament.stage != TournamentStage.NOT_ENTERED) {

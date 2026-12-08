@@ -188,7 +188,7 @@ fun FightResultScreen(
         SectionHeader(section = SectionId.FIGHT, title = resultTitle(outcome))
         ScreenHint(
             text = "Look over the result and the scorecards, then carry " +
-                "on, or call for the rematch."
+                "on, or book the rematch right here."
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(
@@ -548,14 +548,12 @@ fun FightResultScreen(
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
-        if (outcome.controversial) {
-            GoldButton(
-                text = "🥊 DEMAND A REMATCH",
-                onClick = onRematch,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
+        GoldButton(
+            text = "🥊 BOOK THE REMATCH",
+            onClick = onRematch,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
         GoldButton(
             text = "Continue",
             onClick = onContinue,
