@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titlechase.boxinglegacy.model.BIG_BUY_DEFS
+import com.titlechase.boxinglegacy.model.BUSINESS_DEFS
 import com.titlechase.boxinglegacy.model.BuzzTier
 import com.titlechase.boxinglegacy.model.CareerState
 import com.titlechase.boxinglegacy.model.GymLevel
