@@ -39,6 +39,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -233,12 +234,23 @@ fun StatTile(
                 fontSize = 12.sp
             )
             Spacer(modifier = Modifier.height(4.dp))
+            // Long values (a big follower count, a rank range) shrink
+            // instead of breaking mid-number across lines: a tile a
+            // quarter of the screen wide has no room for "12,400" at
+            // 20sp, and a split number reads as two numbers.
+            val valueSize = when {
+                value.length > 7 -> 15.sp
+                value.length > 5 -> 17.sp
+                else -> 20.sp
+            }
             Text(
                 text = value,
                 color = valueColor,
-                fontSize = 20.sp,
+                fontSize = valueSize,
                 fontWeight = FontWeight.Bold,
-                fontFamily = OswaldFamily
+                fontFamily = OswaldFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -299,6 +311,16 @@ fun compactMoney(amount: Long): String {
         abs >= 1_000 -> "$${amount / 1_000}K"
         else -> "$$amount"
     }
+}
+
+/**
+ * Plain number for fan/follower counts: 850, 12,400, 1,250,000.
+ * Never a $ sign — followers are people, not money.
+ */
+fun compactNumber(amount: Long): String {
+    val grouped = kotlin.math.abs(amount).toString()
+        .reversed().chunked(3).joinToString(",").reversed()
+    return if (amount < 0) "-$grouped" else grouped
 }
 
 @Composable
