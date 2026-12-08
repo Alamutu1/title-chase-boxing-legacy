@@ -238,19 +238,41 @@ private fun januaryTurnover(
  * filled the same way. A champion who merely loses keeps his belt
  * unless he loses it in the ring (see advanceWorld) — this only
  * repairs vacancies, it never strips a live champion.
+ *
+ * v2.3 item 54: two changes. (a) A holder who is not a roster
+ * fighter is the PLAYER — his belt is his; the world never
+ * reassigns it. Before this, winning a belt never wrote the player
+ * into the world list, so the next month's repair crowned a roster
+ * fighter as holder of the player's belt. (b) When a holder retires
+ * or fades, the belt now goes VACANT instead of passing instantly
+ * to the best active fighter — that instant refill was why a vacant
+ * belt almost never existed for the player to fight for. A vacancy
+ * is filled only when fillVacancies is true (January: the new year
+ * crowns new champions); in other months it stays vacant, and the
+ * player can fight for it as a top-10 contender.
  */
 private fun refreshBelts(
     fighters: Map<String, RosterFighter>,
     belts: MutableMap<BeltOrg, String>,
-    year: Int
+    year: Int,
+    fillVacancies: Boolean = true
 ) {
     val active = fighters.values
         .filter { !it.retired && it.peakEnd >= year }
         .sortedByDescending { it.rating }
     for (org in MAJOR_BELTS) {
-        val holder = belts[org]?.let { fighters[it] }
+        val holderName = belts[org]
+        val holder = holderName?.let { fighters[it] }
+        // The player is not a roster fighter: a holder the roster
+        // does not know is the player, and his belt is never
+        // reassigned by the world.
+        if (holderName != null && holder == null) continue
         val holderEligible = holder != null && !holder.retired && holder.peakEnd >= year
         if (holderEligible) continue
+        if (!fillVacancies) {
+            belts.remove(org)
+            continue
+        }
         val taken = belts.values.toSet()
         val next = active.firstOrNull { it.name !in taken }
         if (next != null) belts[org] = next.name else belts.remove(org)
@@ -346,8 +368,7 @@ fun advanceWorld(world: WorldState): WorldState {
     val sortedBefore = updated.values.sortedByDescending { it.rating }
     val belts = (world.belts.ifEmpty { initialBelts(sortedBefore) })
         .associate { it.org to it.holderName }.toMutableMap()
-    refreshBelts(updated, belts, newYear)
-
+    refreshBelts(updated, belts, newYear, fillVacancies = newMonth == 1)
     val active = updated.values
         .filter { !it.retired && it.peakEnd >= newYear }
         .sortedByDescending { it.rating }
@@ -428,7 +449,7 @@ fun advanceWorld(world: WorldState): WorldState {
             loserRank = loserRank
         )
     }
-    refreshBelts(updated, belts, newYear)
+    refreshBelts(updated, belts, newYear, fillVacancies = false)
 
     val fightLog = (results.map { result ->
         WorldFightResult(

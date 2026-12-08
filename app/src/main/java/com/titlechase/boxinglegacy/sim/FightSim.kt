@@ -14,6 +14,7 @@ import com.titlechase.boxinglegacy.model.JUDGE_POOL
 import com.titlechase.boxinglegacy.model.Judge
 import com.titlechase.boxinglegacy.model.JudgeCard
 import com.titlechase.boxinglegacy.model.Opponent
+import com.titlechase.boxinglegacy.model.RoundPlan
 import com.titlechase.boxinglegacy.model.RoundResult
 import com.titlechase.boxinglegacy.model.StaffLevel
 import com.titlechase.boxinglegacy.model.Style
@@ -72,7 +73,10 @@ private const val HURT_CORNER_HEALTH = 50
 /**
  * v2 knockdown chance, per landed punch. A jab almost never drops a
  * man; a big uppercut from a puncher onto a hurt, weak chin does.
- * Clamped 0.002..0.20. Mirrored in tools/fight-sim.py.
+ * v2.3 (item 52): a gassed victim goes down easier
+ * (1.0 + (100 - victimStamina) * 0.004), and a tired attacker's
+ * shots have less snap (attackerStaminaDamageMult). Clamped
+ * 0.002..0.20. Mirrored in tools/fight-sim.py.
  */
 private fun knockdownChance(
     isBig: Boolean,
@@ -81,7 +85,9 @@ private fun knockdownChance(
     attackerKillerInstinct: Int,
     victimChin: Int,
     victimHealthAfterDamage: Int,
-    victimTraitMult: Double
+    victimTraitMult: Double,
+    victimStamina: Int,
+    attackerStaminaDamageMult: Double
 ): Double {
     val base = if (isBig) 0.045 else 0.006
     val chance = base *
@@ -90,8 +96,50 @@ private fun knockdownChance(
         (1.0 + (100 - victimHealthAfterDamage.coerceAtLeast(0)) / 100.0) *
         punchMult *
         (1.0 + (attackerKillerInstinct - 50) * 0.004) *
-        victimTraitMult
+        victimTraitMult *
+        (1.0 + (100 - victimStamina) * 0.004) *
+        attackerStaminaDamageMult
     return chance.coerceIn(0.002, 0.20)
+}
+
+/**
+ * v2.3 (item 52): stamina and health change how a man fights. A
+ * fighter at stamina 5 hits exactly as hard as at 100 no longer:
+ * his damage, his hit chance, and his knockdown snap all fall as
+ * his tank empties, and a hurt man is weaker and easier to hit.
+ * Every factor below applies equally to both men, so difficulty
+ * fairness does not change. Mirrored in tools/fight-sim.py.
+ */
+
+/** Damage the fighter DEALS: stamina 100 -> x1.0, stamina 5 -> x0.57. */
+private fun staminaDamageMult(stamina: Int): Double =
+    (0.55 + stamina * 0.0045).coerceIn(0.55, 1.0)
+
+/** Hit-chance penalty on the attacker's own punches: 0 at stamina
+ * 100, -0.1425 at stamina 5. */
+private fun staminaHitPenalty(stamina: Int): Double =
+    (100 - stamina) * 0.0015
+
+/** Damage a hurt man DEALS: full strength at health 50+, down to
+ * x0.70 as his health approaches zero. */
+private fun hurtDamageMult(health: Int): Double =
+    if (health >= 50) 1.0 else (0.70 + health * 0.006).coerceIn(0.70, 1.0)
+
+/** Hit-chance penalty on a hurt man's own punches: 0 at health 50+,
+ * -0.10 at health 0. */
+private fun hurtHitPenalty(health: Int): Double =
+    if (health >= 50) 0.0 else (50 - health) * 0.002
+
+/** Victim vulnerability: the attacker's hit-chance bonus against a
+ * gassed or hurt man — up to +0.10 for stamina, +0.05 for health. */
+private fun victimVulnerability(victimStamina: Int, victimHealth: Int): Double {
+    val staminaPart = ((100 - victimStamina) * 0.001).coerceIn(0.0, 0.10)
+    val healthPart = if (victimHealth < 50) {
+        ((50 - victimHealth) * 0.001).coerceIn(0.0, 0.05)
+    } else {
+        0.0
+    }
+    return staminaPart + healthPart
 }
 
 /** How much each punch type threatens a knockdown. */
@@ -618,6 +666,39 @@ fun simulateRound(
     var oppHurt30Shown = session.oppHurt30Shown
     var stats = session.stats
     var bestPunch = session.bestPunch
+    // v2.3 (item 2): the stats at the start of this round, so the
+    // RoundResult can carry this round's landed/thrown only.
+    val roundStartStats = stats
+    // v2.3 (item 1): the round plan, if one was picked — it applies
+    // to the player for this round only, then simulateRound clears it.
+    val roundPlan = session.roundPlan
+    // v2.3 (item 52): gassed lines fire once per fighter per round.
+    var playerGassedShown = false
+    var oppGassedShown = false
+    // v2.3 (item 1): fractional carry for the plan-multiplied
+    // stamina cost, so a 0.6x cost really saves stamina instead of
+    // rounding back to the full cost every exchange. Only used when
+    // a plan is set; without a plan the cost is exactly as before.
+    var playerStaminaCostCarry = 0.0
+
+    // v2.3 (item 1): the plan is announced as the round opens.
+    if (roundPlan != null) {
+        val planText = when (roundPlan) {
+            RoundPlan.PUSH_HARDER ->
+                "You come out pushing hard — every shot has bad intentions."
+            RoundPlan.PROTECT_LEAD ->
+                "You come out boxing safe, protecting the lead."
+            RoundPlan.GO_FOR_KO ->
+                "You come out hunting the knockout — nothing held back."
+        }
+        lines += CommentaryLine(
+            time = "3:00",
+            text = planText,
+            goodForPlayer = null,
+            big = false,
+            action = FightAction.NONE
+        )
+    }
 
     val playerAttrs = player.attributes
     val oppAttrs = session.opponent.attributes
@@ -654,7 +735,14 @@ fun simulateRound(
                     oppAttrs.defence - oppAttrs.speed) * 0.004 +
                 styleHitBonus(playerStyle) - styleEvasion(oppStyle) +
                 strategy.accuracyMod * 0.01 -
-                playerSlowStartPenalty - playerSwellingPenalty
+                playerSlowStartPenalty - playerSwellingPenalty -
+                // v2.3 (item 52): a tired or hurt man lands less, and
+                // a gassed or hurt victim is easier to hit. The round
+                // plan (item 1) shifts the player's own chance.
+                staminaHitPenalty(playerStamina) -
+                hurtHitPenalty(playerHealth) +
+                victimVulnerability(oppStamina, oppHealth) +
+                (roundPlan?.hitChanceMod ?: 0.0)
             ).coerceIn(0.15, 0.85)
 
         // ---- Clinch ----
@@ -701,9 +789,14 @@ fun simulateRound(
             val morale = if (round == 1) session.moraleBoost else 0
             val raw = base + strategy.powerMod / 2 + session.rallyBoost +
                 aggression + morale
+            // v2.3 (item 52): a tired or hurt man hits softer. The
+            // round plan (item 1) scales only the player's damage.
             val damage = (raw * styleDamageMult(playerStyle) *
                 difficultyPlayerDamage(difficulty) *
-                powerDamageFactor(playerAttrs.power)).roundToInt()
+                powerDamageFactor(playerAttrs.power) *
+                staminaDamageMult(playerStamina) *
+                hurtDamageMult(playerHealth) *
+                (roundPlan?.damageDealtMult ?: 1.0)).roundToInt()
                 .coerceAtLeast(1)
             val chinFactor = (1.0 - oppAttrs.chin / 220.0).coerceIn(0.55, 1.0)
             // Durability absorbs punishment: Chin and Durability
@@ -796,7 +889,8 @@ fun simulateRound(
             val kdChance = knockdownChance(
                 isBig, punchMult(action), playerAttrs.power,
                 playerAttrs.killerInstinct, oppAttrs.chin, oppHealth,
-                opponentTraitMult(oppAttrs.chin)
+                opponentTraitMult(oppAttrs.chin),
+                oppStamina, staminaDamageMult(playerStamina)
             )
             if (random.nextDouble() < kdChance) {
                 oppHealth -= KNOCKDOWN_FALL_DAMAGE
@@ -974,7 +1068,13 @@ fun simulateRound(
             if (random.nextDouble() < playerAttrs.counterpunching / 400.0 +
                 styleCounterBonus(playerStyle)
             ) {
-                val dealt = random.nextInt(2, 6)
+                // v2.3 (item 52): a tired man's counter is weak too.
+                // The round plan (item 1) scales the player's damage.
+                val dealt = (random.nextInt(2, 6) *
+                    staminaDamageMult(playerStamina) *
+                    hurtDamageMult(playerHealth) *
+                    (roundPlan?.damageDealtMult ?: 1.0))
+                    .roundToInt().coerceAtLeast(1)
                 oppHealth -= dealt
                 playerDamage += dealt
                 stats = stats.copy(
@@ -1007,7 +1107,14 @@ fun simulateRound(
                 (oppAttrs.accuracy + oppAttrs.speed -
                     playerAttrs.defence - playerAttrs.speed) * 0.004 +
                 styleHitBonus(oppStyle) - styleEvasion(playerStyle) -
-                strategy.defenceMod * 0.01 - oppSwellingPenalty
+                strategy.defenceMod * 0.01 - oppSwellingPenalty -
+                // v2.3 (item 52): the same stamina/hurt maths as the
+                // player's side — a tired or hurt opponent lands less,
+                // and a gassed or hurt player is easier to hit. The
+                // round plan never touches the opponent.
+                staminaHitPenalty(oppStamina) -
+                hurtHitPenalty(oppHealth) +
+                victimVulnerability(playerStamina, playerHealth)
             ).coerceIn(0.15, 0.85)
         val oppLands = random.nextDouble() < oppHitChance
         stats = stats.copy(oppThrown = stats.oppThrown + 1)
@@ -1017,7 +1124,13 @@ fun simulateRound(
             val aggression = if (round == 1) session.oppAggression else 0
             var damage = ((base + aggression) * styleDamageMult(oppStyle) *
                 difficultyOppDamage(difficulty) *
-                powerDamageFactor(oppAttrs.power))
+                powerDamageFactor(oppAttrs.power) *
+                // v2.3 (item 52): a tired or hurt opponent hits softer.
+                // The round plan (item 1) scales the damage the player
+                // TAKES, never the opponent's own power.
+                staminaDamageMult(oppStamina) *
+                hurtDamageMult(oppHealth) *
+                (roundPlan?.damageTakenMult ?: 1.0))
                 .roundToInt().coerceAtLeast(1)
             val chinFactor = (1.0 - playerAttrs.chin / 220.0).coerceIn(0.55, 1.0)
             // Durability absorbs punishment: Chin and Durability
@@ -1114,7 +1227,8 @@ fun simulateRound(
             val kdChance = knockdownChance(
                 isBig, punchMult(oppAction), oppAttrs.power,
                 oppAttrs.killerInstinct, playerAttrs.chin, playerHealth,
-                playerTraitMult(player)
+                playerTraitMult(player),
+                playerStamina, staminaDamageMult(oppStamina)
             )
             if (random.nextDouble() < kdChance) {
                 playerHealth -= KNOCKDOWN_FALL_DAMAGE
@@ -1285,7 +1399,14 @@ fun simulateRound(
             if (random.nextDouble() < oppAttrs.counterpunching / 400.0 +
                 styleCounterBonus(oppStyle)
             ) {
-                val dealt = random.nextInt(2, 6)
+                // v2.3 (item 52): a tired opponent's counter is weak
+                // too. The round plan (item 1) scales the damage the
+                // player TAKES.
+                val dealt = (random.nextInt(2, 6) *
+                    staminaDamageMult(oppStamina) *
+                    hurtDamageMult(oppHealth) *
+                    (roundPlan?.damageTakenMult ?: 1.0))
+                    .roundToInt().coerceAtLeast(1)
                 playerHealth -= dealt
                 oppDamage += dealt
                 stats = stats.copy(
@@ -1316,11 +1437,53 @@ fun simulateRound(
         }
 
         // Stamina drains every exchange; aggressive strategies cost more.
-        playerStamina = (playerStamina - strategy.staminaCost / EXCHANGES_PER_ROUND)
-            .coerceAtLeast(5)
+        // v2.3 (item 1): a round plan multiplies the PLAYER's cost.
+        // The fractional carry keeps a 0.6x cost really saving stamina
+        // instead of rounding back to the full cost every exchange.
+        // Without a plan the cost is exactly the old integer division.
+        if (roundPlan != null) {
+            val rawCost = strategy.staminaCost / EXCHANGES_PER_ROUND.toDouble() *
+                roundPlan.staminaCostMult + playerStaminaCostCarry
+            val costInt = rawCost.toInt()
+            playerStaminaCostCarry = rawCost - costInt
+            playerStamina = (playerStamina - costInt).coerceAtLeast(5)
+        } else {
+            playerStamina = (playerStamina - strategy.staminaCost / EXCHANGES_PER_ROUND)
+                .coerceAtLeast(5)
+        }
         oppStamina = (oppStamina - 1).coerceAtLeast(5)
         if (strategy == FightStrategy.BODY_ATTACK) {
             oppStamina = (oppStamina - 1).coerceAtLeast(5)
+        }
+
+        // v2.3 (item 52): the first time a man's stamina drops below
+        // 40 in a round, the commentary says so — once per fighter
+        // per round. A man who starts the round already below 40
+        // gets his line at the first exchange. No line after the
+        // fight has ended: the stoppage is the story then.
+        if (!ended) {
+            if (!playerGassedShown && playerStamina < 40) {
+                playerGassedShown = true
+                lines += CommentaryLine(
+                    time = time,
+                    text = "Your arms are heavy — you are fighting " +
+                        "on fumes now.",
+                    goodForPlayer = false,
+                    big = false,
+                    action = FightAction.GASSED
+                )
+            }
+            if (!oppGassedShown && oppStamina < 40) {
+                oppGassedShown = true
+                lines += CommentaryLine(
+                    time = time,
+                    text = "${session.opponent.name} is gassed — his " +
+                        "punches have nothing on them now.",
+                    goodForPlayer = true,
+                    big = false,
+                    action = FightAction.GASSED
+                )
+            }
         }
     }
 
@@ -1434,12 +1597,36 @@ fun simulateRound(
         )
     }
 
-    val updated = session.copy(
-        currentRound = round,
+    // v2.3 (item 2): this round's stats, from the deltas across the
+    // round, and the round's true winner for the live stats display.
+    // Built first so the updated session can carry it as
+    // lastRoundResult for the between-rounds UI.
+    val result = RoundResult(
+        round = round,
+        lines = lines,
         playerHealth = playerHealth.coerceIn(0, 100),
         oppHealth = oppHealth.coerceIn(0, 100),
         playerStamina = playerStamina.coerceIn(0, 100),
         oppStamina = oppStamina.coerceIn(0, 100),
+        playerScore = if (roundWinner > 0) 10 else if (roundWinner < 0) 9 else 10,
+        oppScore = if (roundWinner < 0) 10 else if (roundWinner > 0) 9 else 10,
+        playerKnockdowns = playerKnockdowns,
+        oppKnockdowns = oppKnockdowns,
+        ended = ended,
+        endReason = endReason,
+        playerLandedThisRound = stats.playerLanded - roundStartStats.playerLanded,
+        oppLandedThisRound = stats.oppLanded - roundStartStats.oppLanded,
+        playerThrownThisRound = stats.playerThrown - roundStartStats.playerThrown,
+        oppThrownThisRound = stats.oppThrown - roundStartStats.oppThrown,
+        roundWinner = roundWinner
+    )
+
+    val updated = session.copy(
+        currentRound = round,
+        playerHealth = result.playerHealth,
+        oppHealth = result.oppHealth,
+        playerStamina = result.playerStamina,
+        oppStamina = result.oppStamina,
         currentRoundLines = lines,
         currentStrategy = strategy,
         rallyBoost = 0,
@@ -1462,23 +1649,14 @@ fun simulateRound(
         playerHurt50Shown = playerHurt50Shown,
         playerHurt30Shown = playerHurt30Shown,
         oppHurt50Shown = oppHurt50Shown,
-        oppHurt30Shown = oppHurt30Shown
+        oppHurt30Shown = oppHurt30Shown,
+        // v2.3 (item 1): the round plan is consumed — one round only.
+        roundPlan = null,
+        // v2.3 (item 2): the between-rounds UI reads the last round
+        // from here.
+        lastRoundResult = result
     )
 
-    val result = RoundResult(
-        round = round,
-        lines = lines,
-        playerHealth = updated.playerHealth,
-        oppHealth = updated.oppHealth,
-        playerStamina = updated.playerStamina,
-        oppStamina = updated.oppStamina,
-        playerScore = if (roundWinner > 0) 10 else if (roundWinner < 0) 9 else 10,
-        oppScore = if (roundWinner < 0) 10 else if (roundWinner > 0) 9 else 10,
-        playerKnockdowns = playerKnockdowns,
-        oppKnockdowns = oppKnockdowns,
-        ended = ended,
-        endReason = endReason
-    )
     return updated to result
 }
 

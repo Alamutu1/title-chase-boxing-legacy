@@ -25,17 +25,23 @@ import kotlin.random.Random
  * Legendary trainer. No punishing randomness: the worst a camp does is
  * cost a month of recovery, never a career.
  */
-fun runCamp(
+/**
+ * v2.3: the deterministic camp gains, before the random incident,
+ * the drills and the trainer-bond bonus. Base focus deltas scaled
+ * by camp length, the trainer's specialty bonus, the gym bonus, and
+ * the sparring-mimic bonus (+1 Accuracy, +1 Defence when the
+ * sparring partner fights like the next opponent). runCamp() uses
+ * this too, so a projected-gains preview built on it can never
+ * drift from what the camp actually gives.
+ */
+fun campBaseDeltas(
     focus: CampFocus,
     length: CampLength,
     sparringStyle: Style?,
     opponentStyle: Style?,
     trainer: Trainer?,
-    gymLevel: GymLevel,
-    doctorLevel: StaffLevel,
-    difficulty: Difficulty,
-    random: Random
-): CampResult {
+    gymLevel: GymLevel
+): Map<AttributeKey, Int> {
     val deltas = mutableMapOf<AttributeKey, Int>()
     for ((key, base) in focus.deltas) {
         var gain = (base * length.gainMult).roundToInt()
@@ -55,6 +61,23 @@ fun runCamp(
         deltas[AttributeKey.DEFENCE] =
             (deltas[AttributeKey.DEFENCE] ?: 0) + 1
     }
+    return deltas
+}
+
+fun runCamp(
+    focus: CampFocus,
+    length: CampLength,
+    sparringStyle: Style?,
+    opponentStyle: Style?,
+    trainer: Trainer?,
+    gymLevel: GymLevel,
+    doctorLevel: StaffLevel,
+    difficulty: Difficulty,
+    random: Random
+): CampResult {
+    val deltas = campBaseDeltas(
+        focus, length, sparringStyle, opponentStyle, trainer, gymLevel
+    ).toMutableMap()
 
     val diary = mutableListOf<String>()
     diary += "Week 1: ${focus.displayName} begins. The work is honest."
