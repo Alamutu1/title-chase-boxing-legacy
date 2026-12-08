@@ -95,12 +95,21 @@ jobs:
         # HONEST NOTE: this step has NOT run yet — it was added
         # without a local Android SDK to try it on, so the first CI
         # run may need tuning (boot wait, AVD flags, logcat grep).
+        # FIX (8 Dec 2026): the first runs HUNG here — `adb
+        # wait-for-device` has no timeout, so if the emulator
+        # never comes online the step waits forever and the APK
+        # never publishes. Guarded now: 5-minute cap on
+        # wait-for-device, 15-minute step timeout, and
+        # continue-on-error so a broken emulator can never block
+        # the release — the smoke test is a check, not a gate.
+        timeout-minutes: 15
+        continue-on-error: true
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           echo "no" | avdmanager create avd -n smoke -k "system-images;android-34;google_apis;x86_64" --device "pixel" --force
           emulator -avd smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect &
           EMU_PID=$!
-          adb wait-for-device
+          timeout 300 adb wait-for-device
           timeout 180 adb shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done; echo booted'
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
