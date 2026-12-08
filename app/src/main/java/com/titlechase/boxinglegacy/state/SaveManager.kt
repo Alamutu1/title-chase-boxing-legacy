@@ -108,14 +108,85 @@ object SaveManager {
      * world); anything else is refused and nothing is overwritten.
      * A valid import lands in the autosave slot, so it shows up as
      * Continue on the title screen.
+     *
+     * v2.2 parse-check: the old code only checked that "career" and
+     * "world" objects exist, then overwrote the autosave slot — a
+     * malformed import could destroy the current Continue slot. Now
+     * the import is FULLY parsed through the same careerFromJson /
+     * worldFromJson the loader uses, plus explicit checks on the
+     * required fields and sane value ranges, BEFORE anything is
+     * written. A bad import returns false and the current save
+     * survives untouched.
      */
     fun importRaw(context: Context, jsonText: String): Boolean {
         return try {
-            val root = JSONObject(jsonText)
-            if (root.optInt("v", 0) > CURRENT_VERSION) return false
-            root.getJSONObject("career")
-            root.getJSONObject("world")
+            if (!isValidImport(jsonText)) return false
             writeAtomic(context, fileName(AUTOSAVE_SLOT), jsonText)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * True only when [jsonText] parses end to end as a save this
+     * version can load. Pure check: reads nothing and writes nothing,
+     * so it is safe to call before overwriting a slot.
+     */
+    fun isValidImport(jsonText: String): Boolean {
+        return try {
+            val root = JSONObject(jsonText)
+            // Version, when present, must not be from a newer game.
+            if (root.optInt("v", 0) > CURRENT_VERSION) return false
+            val careerJson = root.getJSONObject("career")
+            val worldJson = root.getJSONObject("world")
+            // Required structure: the fighter, his attributes and his
+            // record, the competitions block and the amateur block.
+            // careerFromJson throws on any of these missing, and the
+            // explicit has() checks below catch wrong types too.
+            val fighterJson = careerJson.getJSONObject("fighter")
+            if (fighterJson.optString("name").isBlank()) return false
+            val attrsJson = fighterJson.getJSONObject("attributes")
+            val attrKeys = listOf(
+                "power", "killerInstinct", "speed", "accuracy",
+                "counterpunching", "stamina", "defence", "chin",
+                "durability", "recovery", "heart", "clinch"
+            )
+            for (key in attrKeys) {
+                if (!attrsJson.has(key) || attrsJson.opt(key) !is Number) {
+                    return false
+                }
+            }
+            val recordJson = fighterJson.getJSONObject("record")
+            for (key in listOf("wins", "losses", "draws", "kos")) {
+                if (!recordJson.has(key) || recordJson.opt(key) !is Number) {
+                    return false
+                }
+            }
+            careerJson.getJSONObject("competitions")
+            careerJson.getJSONObject("amateur")
+            // Sane ranges: a month is 1-12, a year is a game year,
+            // a rank is 1-500, cash and followers cannot be negative.
+            val month = careerJson.optInt("month", -1)
+            if (month !in 1..12) return false
+            val year = careerJson.optInt("year", -1)
+            if (year !in 1900..2100) return false
+            val rank = careerJson.optInt("rank", -1)
+            if (rank !in 1..500) return false
+            if (careerJson.optLong("cash", -1L) < 0L) return false
+            if (careerJson.optInt("followers", -1) < 0) return false
+            // The world must carry its fighter list and its belts.
+            if (worldJson.optJSONArray("fighters") == null) return false
+            if (worldJson.optJSONArray("belts") == null) return false
+            val worldMonth = worldJson.optInt("month", -1)
+            if (worldMonth !in 1..12) return false
+            val worldYear = worldJson.optInt("year", -1)
+            if (worldYear !in 1900..2100) return false
+            // Full parse through the real loader: any malformed nested
+            // field (a bad enum, a wrong-typed array entry, a broken
+            // scheduled fight) throws here and the import is refused.
+            careerFromJson(careerJson)
+            worldFromJson(worldJson)
+            true
         } catch (e: Exception) {
             false
         }
@@ -306,6 +377,7 @@ object SaveManager {
             put("phaseActive", c.amateur.phaseActive)
             put("olympicGold", c.amateur.olympicGold)
             put("boutsFought", c.amateur.boutsFought)
+            put("olympicsAttemptedYear", c.amateur.olympicsAttemptedYear)
         })
         root.put("postCareer", c.postCareer.name)
         root.put("dynasty", c.dynasty?.let {
@@ -870,7 +942,8 @@ object SaveManager {
                 record = recordFromJson(amateurJson.getJSONObject("record")),
                 phaseActive = amateurJson.optBoolean("phaseActive"),
                 olympicGold = amateurJson.optBoolean("olympicGold"),
-                boutsFought = amateurJson.optInt("boutsFought")
+                boutsFought = amateurJson.optInt("boutsFought"),
+                olympicsAttemptedYear = amateurJson.optInt("olympicsAttemptedYear")
             ),
             postCareer = enumOr(o.optString("postCareer"), PostCareerMode.NONE),
             dynasty = dynastyJson?.let {

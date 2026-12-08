@@ -102,6 +102,7 @@ import com.titlechase.boxinglegacy.sim.advanceWorld
 import com.titlechase.boxinglegacy.sim.bestFromCountry
 import com.titlechase.boxinglegacy.sim.decideFight
 import com.titlechase.boxinglegacy.sim.generateWorld
+import com.titlechase.boxinglegacy.sim.nationsTeamCanWin
 import com.titlechase.boxinglegacy.sim.rankAfterFight
 import com.titlechase.boxinglegacy.sim.runCamp
 import com.titlechase.boxinglegacy.sim.simBout
@@ -761,21 +762,51 @@ class GameViewModel : ViewModel() {
 
         val newWorld = advanceWorld(_world.value)
 
+        // v2.2 overdue fights — the advance-month guard. A booked
+        // fight left unfought past its month is forfeited HERE, when
+        // the month turns: the booking leaves the list, the loss
+        // goes on the record, and the player is told plainly in the
+        // month summary, the news and a notice. The month still
+        // turns, but no stale booking ever survives it, so the same
+        // man can never be fought twice for a fresh purse.
+        // Tournament bouts were already forfeited inside
+        // processCompetitions; only ordinary bookings reach here.
+        // A live fight-week session for a forfeited bout is cleared
+        // too, so a fight already lost on paper cannot then be
+        // fought for a second result.
+        val overdueOrdinary = updated.scheduledFights.filter {
+            it.tournamentTag == null &&
+                it.monthKey() < newYear * 12 + newMonth
+        }
+        val forfeitResult = forfeitBookings(
+            updated, overdueOrdinary, newMonth, newYear
+        )
+        val settled = forfeitResult.career
+        notes += forfeitResult.notes
+        if (_fightSession.value != null &&
+            forfeitResult.forfeited.any {
+                it.opponentName == _fightSession.value?.opponent?.name
+            }
+        ) {
+            clearFight()
+        }
+
         // v2 scheduling: a booked fight whose month has arrived is
         // fight week — the month summary says so, and the dashboard
         // banner offers the weigh-in.
-        val dueFight = updated.scheduledFights
-            .filter { it.monthKey() <= newYear * 12 + newMonth }
+        val dueFight = settled.scheduledFights
+            .filter { it.monthKey() == newYear * 12 + newMonth }
             .minByOrNull { it.monthKey() }
         if (dueFight != null) {
             notes += "🥊 FIGHT WEEK — vs ${dueFight.opponentName} at " +
                 "${dueFight.venue}. Time to weigh in!"
         }
 
-        _career.value = updated
+        _career.value = settled
         _world.value = newWorld.copy(
             news = challengeResult.news + compResult.news +
-                finance.news + moneyNews + newWorld.news
+                finance.news + moneyNews + forfeitResult.news +
+                newWorld.news
         )
 
         // ---- Impromptu interview: about a third of months ----
@@ -800,6 +831,11 @@ class GameViewModel : ViewModel() {
                 "🏆 NEW RECORD! ${newRecordLabels.joinToString(", ")} — " +
                     "you are #1."
             )
+        }
+        // v2.2: a forfeited fight is told plainly, after the
+        // autosave, so the autosave note does not overwrite it.
+        if (forfeitResult.notice != null) {
+            showNotice(forfeitResult.notice!!)
         }
         // v2 challenges: a new challenge, a mandatory warning, or a
         // stripped belt is the month's biggest news. It goes out
@@ -1247,6 +1283,28 @@ class GameViewModel : ViewModel() {
     fun acceptNationsCallUp() {
         val career = _career.value ?: return
         if (career.competitions.nations.stage != NationsStage.CALLED_UP) {
+            return
+        }
+        // v2.2: a save from before the call-up guard can still hold
+        // a CALLED_UP stage with no team behind it. Refuse it
+        // cleanly instead of answering the player into an unwinnable cup.
+        if (!nationsTeamCanWin(
+                _world.value.fighters, career.fighter.countryCode, career.year
+            )
+        ) {
+            _career.value = career.copy(
+                competitions = career.competitions.copy(
+                    nations = career.competitions.nations.copy(
+                        stage = NationsStage.NOT_ENTERED,
+                        note = "Call-up withdrawn — no countrymen " +
+                            "in the division."
+                    )
+                )
+            )
+            showNotice(
+                "The call-up was withdrawn — your country has no team."
+            )
+            autosave()
             return
         }
         var updated = career.copy(
@@ -1759,7 +1817,10 @@ class GameViewModel : ViewModel() {
                     }
                     val isBest = bestRank == null ||
                         career.rank <= bestRank
-                    if (isBest) {
+                    val hasTeam = nationsTeamCanWin(
+                        world.fighters, career.fighter.countryCode, newYear
+                    )
+                    if (isBest && hasTeam) {
                         comp = comp.copy(
                             nations = comp.nations.copy(
                                 stage = NationsStage.CALLED_UP,
@@ -1781,9 +1842,14 @@ class GameViewModel : ViewModel() {
                         comp = comp.copy(
                             nations = comp.nations.copy(
                                 stage = NationsStage.NOT_ENTERED,
-                                note = "${bestCountryman?.name} is " +
-                                    "ranked ahead for " +
-                                    "${career.fighter.country}."
+                                note = if (!hasTeam) {
+                                    "No countrymen in the division — " +
+                                        "no team to call up."
+                                } else {
+                                    "${bestCountryman?.name} is " +
+                                        "ranked ahead for " +
+                                        "${career.fighter.country}."
+                                }
                             )
                         )
                     }
@@ -2327,13 +2393,139 @@ class GameViewModel : ViewModel() {
         return outcome
     }
 
-    /** The fight whose month has arrived (or passed, if the player
-     * kept advancing) — the one fight week belongs to. */
+    /** One forfeited booking, and what it cost. */
+    private data class ForfeitResult(
+        val career: CareerState,
+        val forfeited: List<ScheduledFight>,
+        val notes: List<String>,
+        val news: List<NewsItem>,
+        val notice: String?
+    )
+
+    /**
+     * v2.2 overdue fights: forfeits the given ordinary bookings.
+     * Each one leaves the booked list, counts as a loss on the
+     * record (BOXREC entry, rank drop, streak reset), stamps its
+     * poster, and makes the news — a fight left unfought pays no
+     * purse. The booking is removed by the booking itself (the
+     * data-class equality): a fighter can only ever hold one
+     * booking against him, so that IS the booking's identity —
+     * ScheduledFight carries no id field. Tournament bouts never
+     * reach here: they are forfeited inside processCompetitions,
+     * with the competition marked out.
+     */
+    private fun forfeitBookings(
+        career: CareerState,
+        bookings: List<ScheduledFight>,
+        newsMonth: Int,
+        newsYear: Int
+    ): ForfeitResult {
+        if (bookings.isEmpty()) {
+            return ForfeitResult(
+                career, emptyList(), emptyList(), emptyList(), null
+            )
+        }
+        var updated = career
+        val notes = mutableListOf<String>()
+        val news = mutableListOf<NewsItem>()
+        for (booking in bookings) {
+            updated = updated.copy(
+                fighter = updated.fighter.copy(
+                    record = updated.fighter.record.copy(
+                        losses = updated.fighter.record.losses + 1
+                    )
+                ),
+                rank = rankAfterFight(
+                    updated.rank, booking.opponentRank,
+                    won = false, draw = false
+                ),
+                winStreak = 0,
+                consecutiveLosses = updated.consecutiveLosses + 1,
+                scheduledFights = updated.scheduledFights.filterNot {
+                    it == booking
+                },
+                fightHistory = updated.fightHistory + FightRecord(
+                    opponentName = booking.opponentName,
+                    result = "L",
+                    method = "FORFEIT",
+                    round = 0,
+                    month = booking.month,
+                    year = booking.year,
+                    rounds = 0,
+                    purse = 0L
+                ),
+                posters = updated.posters.map { poster ->
+                    if (poster.opponentName == booking.opponentName &&
+                        poster.month == booking.month &&
+                        poster.year == booking.year &&
+                        poster.result == null
+                    ) {
+                        poster.copy(result = "L — Forfeit")
+                    } else {
+                        poster
+                    }
+                }
+            )
+            notes += "FORFEIT — vs ${booking.opponentName} " +
+                "(${booking.dateLine()}): the fight was left " +
+                "unfought past its month, so it counts as a loss. " +
+                "No purse — a fight you never fight pays nothing."
+            news += NewsItem(
+                month = newsMonth,
+                year = newsYear,
+                headline = "${career.fighter.name} forfeits " +
+                    "against ${booking.opponentName}",
+                body = "${career.fighter.name} did not show for " +
+                    "his ${monthName(booking.month)} ${booking.year} " +
+                    "date with ${booking.opponentName} at " +
+                    "${booking.venue}. The fight is a forfeit — a " +
+                    "loss on his record, and no purse for a fight " +
+                    "that never happened.",
+                kind = NewsKind.RESULT
+            )
+        }
+        val notice = if (bookings.size == 1) {
+            "You missed the fight vs ${bookings[0].opponentName} — " +
+                "a fight left unfought counts as a loss. No purse."
+        } else {
+            "${bookings.size} fights left unfought — each one " +
+                "counts as a loss. No purses."
+        }
+        return ForfeitResult(updated, bookings, notes, news, notice)
+    }
+
+    /**
+     * v2.2: forfeit one booked fight, on purpose, from fight week.
+     * The same price as missing it — the booking leaves the list
+     * and the loss goes on the record — but chosen, not suffered.
+     * Ordinary fights only: a tournament bout is called off from
+     * Career instead, so the competition is marked out too.
+     */
+    fun forfeitFight(fight: ScheduledFight) {
+        val career = _career.value ?: return
+        if (fight.tournamentTag != null) return
+        if (fight !in career.scheduledFights) return
+        val result = forfeitBookings(
+            career, listOf(fight), career.month, career.year
+        )
+        _career.value = result.career
+        if (result.notice != null) {
+            showNotice(result.notice!!)
+        }
+        autosave()
+    }
+
+    /** The fight whose month has arrived — the one fight week
+     * belongs to. v2.2: ONLY a booking dated in the current month
+     * is due. A booking from an earlier month is overdue, and an
+     * overdue booking is forfeited when the month advances, so it
+     * can never be fought — the same man can never be fought twice
+     * for a fresh purse. */
     fun dueScheduledFight(): ScheduledFight? {
         val career = _career.value ?: return null
         val key = career.year * 12 + career.month
         return career.scheduledFights
-            .filter { it.monthKey() <= key }
+            .filter { it.monthKey() == key }
             .minByOrNull { it.monthKey() }
     }
 
@@ -2350,6 +2542,23 @@ class GameViewModel : ViewModel() {
      */
     fun scheduleFight(opponent: Opponent) {
         val career = _career.value ?: return
+        // v2.2: one booking per opponent — the same man can never
+        // be booked twice, so he can never be fought twice either.
+        // The Arrange screen filters booked opponents already, but
+        // a challenge accept can still reach here with a man who is
+        // already booked, so the guard lives here, not just in the
+        // UI. Accepting a challenge against a man already booked is
+        // answered by the booking that is already on the books.
+        if (career.scheduledFights.any {
+                it.opponentName == opponent.name
+            }
+        ) {
+            showNotice(
+                "Already booked vs ${opponent.name} — one fight " +
+                    "with him is already on the books."
+            )
+            return
+        }
         val currentKey = career.year * 12 + career.month
         val opponentBelts = _world.value.belts
             .filter { it.holderName == opponent.name }
@@ -2540,14 +2749,16 @@ class GameViewModel : ViewModel() {
     fun cancelFight() {
         // Calling the fight off at the weigh-in cancels the booking
         // too: the scheduled fight leaves the list with the session.
+        // v2.2: the booking is removed by the opponent it was made
+        // against — one booking per opponent, so that IS the booking —
+        // never by the month, so a booking can never survive a
+        // cancel just because its date is not this month.
         val session = _fightSession.value
         val career = _career.value
         if (session != null && career != null) {
-            val key = career.year * 12 + career.month
             _career.value = career.copy(
                 scheduledFights = career.scheduledFights.filterNot {
-                    it.opponentName == session.opponent.name &&
-                        it.monthKey() == key
+                    it.opponentName == session.opponent.name
                 }
             )
         }
@@ -2812,10 +3023,11 @@ class GameViewModel : ViewModel() {
         }
 
         // v2 challenges: the fought bout's tournament tag, read before
-        // the booking leaves the list.
+        // the booking leaves the list. v2.2: matched by opponent —
+        // one booking per opponent, so that IS the booking — never
+        // by the month, so a fought bout always clears.
         val foughtTag = career.scheduledFights.firstOrNull {
-            it.opponentName == opponent.name &&
-                it.month == career.month && it.year == career.year
+            it.opponentName == opponent.name
         }?.tournamentTag
         // v2 challenges: a beaten rival with real bad blood left
         // demands a rematch, about half the time.
@@ -2863,9 +3075,9 @@ class GameViewModel : ViewModel() {
             },
             // v2 scheduling: the fight is fought, so it leaves the
             // booked list — the result now lives in BOXREC instead.
+            // v2.2: removed by opponent, never by the month.
             scheduledFights = career.scheduledFights.filterNot {
-                it.opponentName == opponent.name &&
-                    it.month == career.month && it.year == career.year
+                it.opponentName == opponent.name
             },
             // Milestone 6 (v2): career earnings and the poster result.
             careerEarnings = career.careerEarnings + purseNet,
@@ -2985,8 +3197,7 @@ class GameViewModel : ViewModel() {
         // wins that belt. Losing leaves it vacant for another day.
         var vacantBelts = career.vacantBelts
         val foughtVacantOrg = career.scheduledFights.firstOrNull {
-            it.opponentName == opponent.name &&
-                it.month == career.month && it.year == career.year
+            it.opponentName == opponent.name
         }?.vacantBeltOrg
         if (outcome.playerWon && foughtVacantOrg != null) {
             val org = BeltOrg.values().firstOrNull {
@@ -3718,6 +3929,11 @@ class GameViewModel : ViewModel() {
             return false
         }
         if (career.cash < trainer.monthlyFee) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Hired trainer ${trainer.name} — hiring fee",
+            -trainer.monthlyFee
+        )
         _career.value = career.copy(
             trainer = trainer,
             trainerName = trainer.name,
@@ -3726,7 +3942,10 @@ class GameViewModel : ViewModel() {
             // v2 accurate money: a new trainer starts with no unpaid
             // months and a fresh bond discount to earn.
             trainerBondCutUsed = false,
-            trainerUnpaidMonths = 0
+            trainerUnpaidMonths = 0,
+            cash = posted.second,
+            moneyLedger = posted.first,
+            netWorth = career.netWorth - trainer.monthlyFee
         )
         return true
     }
@@ -3760,22 +3979,48 @@ class GameViewModel : ViewModel() {
         return true
     }
 
-    /** Hires a cutman at a level. The fee is charged monthly. */
-    fun hireCutman(level: StaffLevel) {
-        val career = _career.value ?: return
+    /** Hires a cutman at a level. One month's fee is charged as a
+     * hiring fee, so hiring Elite, fighting, and firing before
+     * month-end is never free. The monthly fee is still charged
+     * at each Advance Month. Hiring NONE (letting him go) is free. */
+    fun hireCutman(level: StaffLevel): Boolean {
+        val career = _career.value ?: return false
+        if (career.cash < level.monthlyFee) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Hired cutman (${level.displayName}) — hiring fee",
+            -level.monthlyFee
+        )
         _career.value = career.copy(
             cutmanLevel = level,
-            cutmanUnpaidMonths = 0
+            cutmanUnpaidMonths = 0,
+            cash = posted.second,
+            moneyLedger = posted.first,
+            netWorth = career.netWorth - level.monthlyFee
         )
+        return true
     }
 
-    /** Hires a doctor at a level. The fee is charged monthly. */
-    fun hireDoctor(level: StaffLevel) {
-        val career = _career.value ?: return
+    /** Hires a doctor at a level. One month's fee is charged as a
+     * hiring fee, so hiring Elite, fighting, and firing before
+     * month-end is never free. The monthly fee is still charged
+     * at each Advance Month. Hiring NONE (letting him go) is free. */
+    fun hireDoctor(level: StaffLevel): Boolean {
+        val career = _career.value ?: return false
+        if (career.cash < level.monthlyFee) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Hired doctor (${level.displayName}) — hiring fee",
+            -level.monthlyFee
+        )
         _career.value = career.copy(
             doctorLevel = level,
-            doctorUnpaidMonths = 0
+            doctorUnpaidMonths = 0,
+            cash = posted.second,
+            moneyLedger = posted.first,
+            netWorth = career.netWorth - level.monthlyFee
         )
+        return true
     }
 
     /** Buys a gym level. One-time cost, better training gains forever. */
@@ -4347,10 +4592,26 @@ class GameViewModel : ViewModel() {
 
     // ---------- Milestone 5: promoters, stable, amateur, dynasty, saves ----------
 
-    /** Signs a promoter: bigger purses, a cut of every purse, no manager cut. */
-    fun signPromoter(promoter: Promoter) {
-        val career = _career.value ?: return
-        _career.value = career.copy(promoter = promoter)
+    /** Signs a promoter: bigger purses, a cut of every purse, no manager cut.
+     * Signing costs the promoter's one-off signing fee (see
+     * PROMOTER_POOL): free for Silas Grant, $250 for Dana Whitfield,
+     * $2,000 for Victor Kane. Returns false when the player cannot
+     * afford the fee. */
+    fun signPromoter(promoter: Promoter): Boolean {
+        val career = _career.value ?: return false
+        if (career.cash < promoter.signingFee) return false
+        val posted = postMoney(
+            career.moneyLedger, career.month, career.year, career.cash,
+            "Signed promoter ${promoter.name} — signing fee",
+            -promoter.signingFee
+        )
+        _career.value = career.copy(
+            promoter = promoter,
+            cash = posted.second,
+            moneyLedger = posted.first,
+            netWorth = career.netWorth - promoter.signingFee
+        )
+        return true
     }
 
     /** Leaves the current promoter. The manager's 15% cut comes back. */
@@ -4456,18 +4717,19 @@ class GameViewModel : ViewModel() {
         val oppRating = 55 + amateur.boutsFought * 3 + random.nextInt(0, 11)
         val won = simBout(random, playerRating(), oppRating)
         val newFighter = career.fighter.copy(
-            attributes = career.fighter.attributes.plus(mapOf(focus to 1)),
-            record = career.fighter.record.copy(
-                wins = career.fighter.record.wins + if (won) 1 else 0,
-                losses = career.fighter.record.losses + if (won) 0 else 1
-            )
+            attributes = career.fighter.attributes.plus(mapOf(focus to 1))
         )
         val boutsFought = amateur.boutsFought + 1
         val phaseOver = boutsFought >= 5
+        val newAmateurRecord = amateur.record.copy(
+            wins = amateur.record.wins + if (won) 1 else 0,
+            losses = amateur.record.losses + if (won) 0 else 1
+        )
         _career.value = career.copy(
             fighter = newFighter,
             followers = career.followers + if (won) 5 else 0,
             amateur = amateur.copy(
+                record = newAmateurRecord,
                 boutsFought = boutsFought,
                 phaseActive = !phaseOver
             )
@@ -4493,7 +4755,8 @@ class GameViewModel : ViewModel() {
         val career = _career.value ?: return null
         val amateur = career.amateur
         if (!amateur.phaseActive || career.month != 8 ||
-            career.year % 4 != 0
+            career.year % 4 != 0 ||
+            amateur.olympicsAttemptedYear == career.year
         ) {
             return null
         }
@@ -4513,17 +4776,16 @@ class GameViewModel : ViewModel() {
             }
         }
         val gold = wins == 3
-        val newFighter = career.fighter.copy(
-            record = career.fighter.record.copy(
-                wins = career.fighter.record.wins + wins,
-                losses = career.fighter.record.losses + if (gold) 0 else 1
-            )
+        val newAmateurRecord = amateur.record.copy(
+            wins = amateur.record.wins + wins,
+            losses = amateur.record.losses + if (gold) 0 else 1
         )
         _career.value = career.copy(
-            fighter = newFighter,
             followers = career.followers + if (gold) 1000 else wins * 20,
             amateur = amateur.copy(
+                record = newAmateurRecord,
                 olympicGold = amateur.olympicGold || gold,
+                olympicsAttemptedYear = career.year,
                 phaseActive = !gold
             )
         )
