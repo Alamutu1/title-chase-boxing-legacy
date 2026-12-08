@@ -101,27 +101,51 @@ data class CompetitionState(
     val nationsWins: Int = 0
 )
 
-/** A promoter: big fights and a bigger purse, for a cut of it. */
+/**
+ * A promoter: big fights and a bigger purse, for a cut of it, plus a
+ * one-off signing fee charged when the player signs (see the patch
+ * spec for the GameViewModel call site). The fee is what makes the
+ * big-cut promoters a real decision: the purse boost only pays the
+ * fee back on big purses.
+ *
+ * Trade-off maths, per $1 of pre-boost purse with a 5% trainer cut
+ * and the 5% manager cut a promoter brings (manager is 15% with no
+ * promoter, so no promoter nets $0.80):
+ * - Silas Grant:  $1.05 boosted x (1 - 0.05 - 0.05 - 0.08) = $0.86,
+ *   no fee. Best on small purses; the boost barely beats no promoter.
+ * - Dana Whitfield: $1.20 x (1 - 0.05 - 0.05 - 0.15) = $0.90, $250 fee.
+ *   The middle deal: clearly better than Grant once purses grow.
+ * - Victor Kane: $1.60 x (1 - 0.05 - 0.05 - 0.30) = $0.96, $2,000 fee.
+ *   The biggest nights pay best, but the fee eats small purses whole,
+ *   so signing him early is a mistake. The cut is a real trade-off now.
+ */
 data class Promoter(
     val name: String,
     val cutPct: Int,
     val purseBoostPct: Int,
-    val description: String
+    val description: String,
+    /** One-off fee charged on signing, in dollars. 0 means free. */
+    val signingFee: Long = 0L
 )
 
-/** Real historical promoters. */
+/** Fictional promoters, invented for the game. No real person is named. */
 val PROMOTER_POOL: List<Promoter> = listOf(
     Promoter(
-        "Don King", 25, 40,
-        "The biggest fights in boxing. Huge purses, huge cut."
+        "Victor Kane", 30, 60,
+        "The biggest nights in boxing. Huge purses, a huge cut, and " +
+            "a $2,000 signing fee — only worth it when the purses are big.",
+        signingFee = 2000L
     ),
     Promoter(
-        "Bob Arum", 20, 30,
-        "Top Rank. Big stages, steady big money."
+        "Dana Whitfield", 15, 20,
+        "Steady big stages and a fair middle deal. A $250 signing fee.",
+        signingFee = 250L
     ),
     Promoter(
-        "Frank Warren", 15, 20,
-        "A fair deal: real fights, a smaller cut."
+        "Silas Grant", 8, 5,
+        "Small rooms, small cut, no signing fee. The safe start: " +
+            "a little extra purse for almost nothing.",
+        signingFee = 0L
     )
 )
 
@@ -155,19 +179,36 @@ enum class EntranceMusic(val displayName: String) {
 /** A ringside judge: name and how often they lean the home fighter. */
 data class Judge(val name: String, val lean: Double)
 
-/** Real historical judges. */
+/**
+ * Fictional judges, invented for the game. No real person is named:
+ * the old pool used real judges with invented bias values.
+ */
 val JUDGE_POOL: List<Judge> = listOf(
-    Judge("Harold Lederman", 0.50),
-    Judge("Duane Ford", 0.62),
-    Judge("Dave Moretti", 0.55),
-    Judge("Jerry Roth", 0.45),
-    Judge("Eugene Grant", 0.58)
+    Judge("Marty Collins", 0.50),
+    Judge("Ray Delgado", 0.62),
+    Judge("Tom Okafor", 0.55),
+    Judge("Sam Whitaker", 0.45),
+    Judge("Leo Marchetti", 0.58)
 )
 
-/** One number that sums the whole career: titles, wins, money, fans. */
+/**
+ * One number that sums the whole career — from real achievements only.
+ *
+ * Anti-farming rule (v2.2): a fight on its own adds nothing that can
+ * be repeated forever. The old score added 10 points per rivalry
+ * fight, so fighting the same rival again and again farmed legacy
+ * without winning anything. Rivalry fights now add 0. Wins and KOs
+ * still count, but capped: the first 20 wins (200 points) and the
+ * first 20 KOs (100 points) are the whole contribution, so a
+ * 100-fight grind scores no more than a 20-win career on wins alone.
+ * Everything else is a trophy that can only be won once per run:
+ * belts, defences, tournament/cup/Nations wins, undisputed, Olympic
+ * gold, Hall of Fame. Followers and net worth stay capped as before.
+ */
 fun legacyScore(career: CareerState): Int {
     val record = career.fighter.record
-    var score = record.wins * 10 + record.kos * 5
+    var score = (record.wins * 10).coerceAtMost(200)
+    score += (record.kos * 5).coerceAtMost(100)
     score += career.competitions.beltsHeld.size * 100
     score += career.competitions.titleDefences * 25
     score += career.competitions.cupWins * 75
@@ -175,7 +216,7 @@ fun legacyScore(career: CareerState): Int {
     score += career.competitions.nationsWins * 100
     if (career.competitions.undisputed) score += 500
     if (career.amateur.olympicGold) score += 150
-    score += career.rivalries.sumOf { it.fights } * 10
+    if (career.hallOfFame) score += 250
     score += (career.followers / 100).coerceAtMost(300)
     score += (career.netWorth / 1000L).toInt().coerceAtMost(200)
     return score
@@ -212,7 +253,13 @@ data class AmateurState(
     val record: Record = Record(),
     val phaseActive: Boolean = false,
     val olympicGold: Boolean = false,
-    val boutsFought: Int = 0
+    val boutsFought: Int = 0,
+    /**
+     * v2.2 Olympics once-only: the year the player last fought the
+     * Olympics (0 = never). fightOlympics() refuses a second attempt
+     * in the same Olympic year, so gold cannot be retried until won.
+     */
+    val olympicsAttemptedYear: Int = 0
 )
 
 /** Result of one amateur bout: won or lost, and what the game should say. */
