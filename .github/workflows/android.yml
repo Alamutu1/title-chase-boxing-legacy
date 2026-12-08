@@ -38,7 +38,7 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "system-images;android-34;google_apis;x86_64" "platform-tools" "emulator"
       - name: Restore release keystore
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -52,15 +52,20 @@ jobs:
           fi
           mkdir -p keystore
           echo "$KEYSTORE_B64" | base64 -d > keystore/title-chase-release.jks
-          echo "keystore bytes: $(wc -c < keystore/title-chase-release.jks)"
-          echo "keystore sha256: $(sha256sum keystore/title-chase-release.jks | cut -d' ' -f1)"
-          echo "base64 chars: $(printf '%s' "$KEYSTORE_B64" | wc -c)"
           cat > local.properties <<EOF
           release.keystore.path=keystore/title-chase-release.jks
           release.keystore.alias=$KEY_ALIAS
           release.keystore.storePassword=$KEYSTORE_PASSWORD
           release.keystore.keyPassword=$KEY_PASSWORD
           EOF
+      - name: Run JVM unit tests
+        # v2.2: the pure fight/career sim finally has JVM tests
+        # (app/src/test). They run here, before the APK is built, so
+        # a broken sim fails the run instead of shipping.
+        # NOTE: these tests need testImplementation("junit:junit:4.13.2")
+        # in app/build.gradle.kts (see the test files' headers). Until
+        # that one line lands, this step fails at compile time.
+        run: gradle testDebugUnitTest --stacktrace
       - name: Build APK
         run: |
           if [ -f keystore/title-chase-release.jks ]; then
@@ -77,6 +82,41 @@ jobs:
             mv app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Title-Chase-Boxing-Legacy.apk
             echo "APK_PATH=app/build/outputs/apk/debug/Title-Chase-Boxing-Legacy.apk" >> "$GITHUB_ENV"
           fi
+      - name: Launch smoke test on emulator
+        # v2.2: the v2 adaptive-icon launch crash was found by the
+        # owner, not by any check, because CI only verified the APK
+        # by size and hash. This step boots an emulator, installs
+        # the APK just built, launches the app, waits, and fails the
+        # run if the app crashed (no "Has died" / FATAL lines for
+        # our package in logcat, and the process is still alive).
+        # Lightweight by design: one API 34 x86_64 image, no
+        # animations, a 60s boot wait, a 20s run. It proves the app
+        # launches; it does not tap through screens.
+        # HONEST NOTE: this step has NOT run yet — it was added
+        # without a local Android SDK to try it on, so the first CI
+        # run may need tuning (boot wait, AVD flags, logcat grep).
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo "no" | avdmanager create avd -n smoke -k "system-images;android-34;google_apis;x86_64" --device "pixel" --force
+          emulator -avd smoke -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect &
+          EMU_PID=$!
+          adb wait-for-device
+          timeout 180 adb shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done; echo booted'
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb install -r "$APK_PATH"
+          adb shell am start -n com.titlechase.boxinglegacy/.MainActivity
+          sleep 20
+          adb shell pidof com.titlechase.boxinglegacy || { echo "SMOKE TEST FAILED: app process is gone after launch"; adb logcat -d | tail -n 200; kill $EMU_PID || true; exit 1; }
+          if adb logcat -d | grep -E "FATAL EXCEPTION.*com.titlechase.boxinglegacy|Process com.titlechase.boxinglegacy.*has died"; then
+            echo "SMOKE TEST FAILED: crash in logcat after launch"
+            adb logcat -d | tail -n 200
+            kill $EMU_PID || true
+            exit 1
+          fi
+          echo "SMOKE TEST PASSED: app launched and stayed alive for 20s"
+          kill $EMU_PID || true
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
