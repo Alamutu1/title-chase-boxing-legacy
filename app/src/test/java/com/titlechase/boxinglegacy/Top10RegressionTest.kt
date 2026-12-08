@@ -54,12 +54,10 @@ import kotlin.random.Random
  *
  * Run in CI with: ./gradlew testDebugUnitTest
  *
- * BLOCKER, read first: app/build.gradle.kts declares NO test
- * dependency, so these tests cannot compile until one line is added
- * there (outside Worker H's file ownership — the coordinator owns
- * that file):
- *     testImplementation("junit:junit:4.13.2")
- * They were written by hand-reading the code, not run anywhere:
+ * NOTE (corrected 8 Dec 2026): app/build.gradle.kts DOES declare
+ * the test dependency (testImplementation("junit:junit:4.13.2"),
+ * line 99) — the earlier BLOCKER note claiming otherwise was
+ * stale. They were written by hand-reading the code, not run anywhere:
  * there is no local Android compiler in this environment, so
  * nothing here is claimed to pass until CI runs it.
  *
@@ -231,7 +229,12 @@ class Top10RegressionTest {
     }
 
     @Test
-    fun advanceWorld_retiredChampionBeltIsRepaired() {
+    fun advanceWorld_retiredChampionBeltGoesVacantThenRefillsInJanuary() {
+        // v2.3 item 54: a retired champion's belt goes VACANT, not
+        // straight to the next man — it is only refilled in January.
+        // (An earlier draft of this test asserted the old instant-
+        // repair behaviour; that contradicts the item-54 design and
+        // fails against refreshBelts as it now stands.)
         val world = generateWorld()
         val wbcHolder = world.belts
             .first { it.org == BeltOrg.WBC }.holderName
@@ -240,12 +243,22 @@ class Top10RegressionTest {
                 if (it.name == wbcHolder) it.copy(retired = true) else it
             }
         )
+        // February (month 1 -> 2): the belt is vacant, not repaired.
         val advanced = advanceWorld(retired)
-        assertEquals(4, advanced.belts.size)
-        val newHolder = advanced.belts
-            .first { it.org == BeltOrg.WBC }.holderName
+        assertNull(
+            advanced.belts.firstOrNull { it.org == BeltOrg.WBC }
+        )
+        assertTrue(
+            advanced.belts.none { it.holderName == wbcHolder }
+        )
+        // January refills it with an active fighter: advance from a
+        // December world so the next month is January.
+        val january = advanceWorld(advanced.copy(month = 12))
+        val newHolder = january.belts
+            .firstOrNull { it.org == BeltOrg.WBC }?.holderName
+        assertNotNull(newHolder)
         assertTrue(newHolder != wbcHolder)
-        val holder = advanced.fighters.first { it.name == newHolder }
+        val holder = january.fighters.first { it.name == newHolder }
         assertFalse(holder.retired)
     }
 

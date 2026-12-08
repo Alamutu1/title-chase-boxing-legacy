@@ -15,12 +15,10 @@ import org.junit.Test
  *
  * Run in CI with: ./gradlew testDebugUnitTest
  *
- * BLOCKER, read first: app/build.gradle.kts declares NO test
- * dependency, so these tests cannot compile until one line is added
- * there (outside workstream F's file ownership — the coordinator
- * owns that file):
- *     testImplementation("junit:junit:4.13.2")
- * They were written by hand-reading the code, not run anywhere:
+ * NOTE (corrected 8 Dec 2026): app/build.gradle.kts DOES declare
+ * the test dependency (testImplementation("junit:junit:4.13.2"),
+ * line 99) — the earlier BLOCKER note claiming otherwise was
+ * stale. They were written by hand-reading the code, not run anywhere:
  * there is no local Android compiler in this environment, so
  * nothing here is claimed to pass until CI runs it.
  */
