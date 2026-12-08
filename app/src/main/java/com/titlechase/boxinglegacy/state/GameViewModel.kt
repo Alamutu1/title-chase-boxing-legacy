@@ -3289,7 +3289,7 @@ class GameViewModel : ViewModel() {
             null
         }
         val nextTargetNote = if (nextTarget != null) {
-            "Beat #${nextTarget.rank} ${nextTarget.name} " +
+            "Beat #${rank - 1} ${nextTarget.name} " +
                 "(${nextTarget.wins}-${nextTarget.losses}, " +
                 "${nextTarget.kos} KOs) to climb to #${rank - 1}."
         } else {
@@ -3360,7 +3360,7 @@ class GameViewModel : ViewModel() {
             record = record,
             beltsHeld = beltsHeld,
             nextTargetName = nextTarget?.name,
-            nextTargetRank = nextTarget?.rank,
+            nextTargetRank = if (nextTarget != null) rank - 1 else null,
             nextTargetNote = nextTargetNote,
             beltRows = beltRows,
             undisputedNote = undisputedNote,
@@ -3376,7 +3376,7 @@ class GameViewModel : ViewModel() {
     fun competitionBrackets(): List<CompetitionBracket> {
         val career = _career.value ?: return emptyList()
         val year = career.year
-        val posters = career.fightPosters
+        val posters = career.posters
         val scheduled = career.scheduledFights
         fun posterFor(month: Int): FightPoster? =
             posters.firstOrNull { it.month == month && it.year == year }
