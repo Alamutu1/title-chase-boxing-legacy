@@ -6,6 +6,8 @@ Mirrors the Kotlin formulas (hit chance, damage, chin factor, traits,
 be measured BEFORE and AFTER the v2 tuning without running the app.
 v2.1: also mirrors Power-scaled damage, the Durability defence factor,
 the clinch exchange, and the Slow Starter hit-chance penalty.
+v2.3: also mirrors the stamina/hurt fight maths (item 52), the
+per-exchange stamina drain, and the round plans (item 1, player only).
 
 Archetypes x NORMAL difficulty, 10 rounds, NATURAL strategy.
 Run: python3 tools/fight-sim.py
@@ -63,9 +65,12 @@ def pick_action(table, rng):
     return table[-1][0], table[-1][2]
 
 
-def kd_chance_new(is_big, punch_mult, power, killer, chin, dur, health, traits):
+def kd_chance_new(is_big, punch_mult, power, killer, chin, dur, health, traits,
+                  victim_stamina=100, attacker_stamina_mult=1.0):
     """Multiplicative: a jab almost never drops a man, a big uppercut
-    from a puncher onto a hurt, weak chin does. Per landed punch."""
+    from a puncher onto a hurt, weak chin does. Per landed punch.
+    v2.3 (item 52): a gassed victim goes down easier, and a tired
+    attacker's shots have less snap — same factors as FightSim.kt."""
     base = 0.045 if is_big else 0.006
     c = base
     c *= 0.6 + power / 100.0            # power 45 -> 1.05, 85 -> 1.45
@@ -77,6 +82,8 @@ def kd_chance_new(is_big, punch_mult, power, killer, chin, dur, health, traits):
         c *= 1.5
     if "IRON_CHIN" in traits:
         c *= 0.5
+    c *= 1.0 + (100 - victim_stamina) * 0.004   # gassed victim: easier to drop
+    c *= attacker_stamina_mult                  # tired attacker: less snap
     return max(0.002, min(0.20, c))
 
 
@@ -94,6 +101,56 @@ def durability_factor(durability):
     """v2.1 mirror of FightSim.kt durabilityFactor: a durable man absorbs
     punishment — damage he takes is reduced by up to 25%."""
     return max(0.75, min(1.0, 1.0 - durability / 400.0))
+
+
+# ---- v2.3 (item 52): stamina and health change how a man fights ----
+# Mirror of the private helpers in FightSim.kt: same formulas, same
+# thresholds. A fighter at stamina 5 hits exactly as hard as at 100
+# no longer; every factor applies equally to both men.
+
+def stamina_damage_mult(stamina):
+    """Damage dealt: stamina 100 -> x1.0, stamina 5 -> x0.57."""
+    return max(0.55, min(1.0, 0.55 + stamina * 0.0045))
+
+
+def stamina_hit_penalty(stamina):
+    """Hit-chance penalty on the attacker's own punches: 0 at 100."""
+    return (100 - stamina) * 0.0015
+
+
+def hurt_damage_mult(health):
+    """Damage a hurt man deals: full strength at health 50+, x0.70
+    as his health approaches zero."""
+    if health >= 50:
+        return 1.0
+    return max(0.70, min(1.0, 0.70 + health * 0.006))
+
+
+def hurt_hit_penalty(health):
+    """Hit-chance penalty on a hurt man's own punches: 0 at 50+."""
+    if health >= 50:
+        return 0.0
+    return (50 - health) * 0.002
+
+
+def victim_vulnerability(victim_stamina, victim_health):
+    """Attacker's hit-chance bonus vs a gassed or hurt man: up to
+    +0.10 for stamina, +0.05 for health."""
+    v = min((100 - victim_stamina) * 0.001, 0.10)
+    if victim_health < 50:
+        v += min((50 - victim_health) * 0.001, 0.05)
+    return v
+
+
+# ---- v2.3 (item 1): round-by-round plans (Fight.kt RoundPlan) ----
+# Player only, one round only. The mirror emits no commentary lines,
+# so the plan announcement lines live in FightSim.kt only.
+ROUND_PLANS = {
+    # name: (damage dealt, damage taken, stamina cost, hit chance)
+    "PUSH_HARDER": (1.25, 1.15, 1.5, 0.03),
+    "PROTECT_LEAD": (0.75, 0.70, 0.6, -0.02),
+    "GO_FOR_KO": (1.5, 1.3, 2.0, -0.02),
+}
 
 
 def score_round_new(p_dmg, o_dmg, p_kds, o_kds, ph, oh, p_stam, o_stam, rng):
@@ -201,10 +258,18 @@ def finish_lingering(ev, rng):
     return ev
 
 
-def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
-    """Returns dict of fight events."""
+def simulate_one(pa, oa, p_traits, o_traits, new_model, rng, round_plan=None):
+    """Returns dict of fight events.
+    v2.3: round_plan is a ROUND_PLANS key (or None) applied to the
+    player for the whole fight — the mirror has no per-round UI, so a
+    plan here stands in for "picked every round"."""
     ph, oh = 100, 100
     p_stam, o_stam = 100, 100
+    if round_plan is not None:
+        plan_dealt, plan_taken, plan_stam, plan_hit = ROUND_PLANS[round_plan]
+    else:
+        plan_dealt, plan_taken, plan_stam, plan_hit = 1.0, 1.0, 1.0, 0.0
+    p_stam_cost_carry = 0.0
     ev = dict(kd_on_opp=0, kd_on_player=0, count_outs=0, beats=0,
               counts=0, p_cut=False, o_cut=False, p_swell=False,
               o_swell=False, ref_stop=False, doctor_stop=False,
@@ -231,6 +296,11 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
             # ---- player attacks ----
             hc = (0.45 + (pa["accuracy"] + pa["speed"] - oa["defence"]
                           - oa["speed"]) * 0.004 - 0.03)  # slugger evasion approx
+            # v2.3 (item 52): a tired or hurt attacker lands less, and
+            # a gassed or hurt victim is easier to hit. (item 1): the
+            # round plan shifts the player's own hit chance.
+            hc -= stamina_hit_penalty(p_stam) + hurt_hit_penalty(ph)
+            hc += victim_vulnerability(o_stam, oh) + plan_hit
             if rnd == 1 and "SLOW_STARTER" in p_traits:
                 hc -= 0.05
             if ev["p_swell"]:
@@ -241,7 +311,11 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
             if rng.random() < hc:
                 big = rng.random() < 0.16
                 base = rng.randint(10, 16) if big else rng.randint(3, 8)
-                dmg = max(1, round(base * power_factor(pa["power"])))
+                # v2.3: a tired or hurt attacker hits softer; the plan
+                # scales the player's damage dealt.
+                dmg = max(1, round(base * power_factor(pa["power"])
+                                  * stamina_damage_mult(p_stam)
+                                  * hurt_damage_mult(ph) * plan_dealt))
                 chin_f = max(0.55, min(1.0, 1.0 - oa["chin"] / 220.0))
                 def_f = max(0.50, min(1.0,
                                chin_f * durability_factor(oa["durability"])))
@@ -257,7 +331,8 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                 if new_model:
                     if rng.random() < kd_chance_new(
                             big, mult, pa["power"], pa["killer"],
-                            oa["chin"], oa["durability"], max(oh, 0), o_traits):
+                            oa["chin"], oa["durability"], max(oh, 0), o_traits,
+                            o_stam, stamina_damage_mult(p_stam)):
                         kd = True
                 else:
                     if big and 0 < oh <= 35:
@@ -312,13 +387,21 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
             # Kotlin engine; only the player's own trait slows the player.)
             hc = (0.45 + (oa["accuracy"] + oa["speed"] - pa["defence"]
                           - pa["speed"]) * 0.004)
+            # v2.3 (item 52): the same stamina/hurt maths, mirrored.
+            # The round plan never touches the opponent.
+            hc -= stamina_hit_penalty(o_stam) + hurt_hit_penalty(oh)
+            hc += victim_vulnerability(p_stam, ph)
             if ev["o_swell"]:
                 hc -= 0.03
             hc = max(0.15, min(0.85, hc))
             if rng.random() < hc:
                 big = rng.random() < 0.14
                 base = rng.randint(9, 15) if big else rng.randint(3, 8)
-                dmg = max(1, round(base * power_factor(oa["power"])))
+                # v2.3: a tired or hurt opponent hits softer; the plan
+                # scales the damage the PLAYER takes.
+                dmg = max(1, round(base * power_factor(oa["power"])
+                                  * stamina_damage_mult(o_stam)
+                                  * hurt_damage_mult(oh) * plan_taken))
                 chin_f = max(0.55, min(1.0, 1.0 - pa["chin"] / 220.0))
                 def_f = max(0.50, min(1.0,
                                chin_f * durability_factor(pa["durability"])))
@@ -338,7 +421,8 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                 if new_model:
                     if rng.random() < kd_chance_new(
                             big, mult, oa["power"], oa["killer"],
-                            pa["chin"], pa["durability"], max(ph, 0), p_traits):
+                            pa["chin"], pa["durability"], max(ph, 0), p_traits,
+                            p_stam, stamina_damage_mult(o_stam)):
                         kd = True
                 else:
                     if big and 0 < ph <= 35:
@@ -392,6 +476,20 @@ def simulate_one(pa, oa, p_traits, o_traits, new_model, rng):
                     ev["method"] = "TKO"
                     ev["rounds"] = rnd
                     return finish_lingering(ev, rng)
+            # ---- v2.3: stamina drains every exchange (Kotlin NATURAL
+            # 6/6 = 1 for the player, 1 for the opponent). A round plan
+            # multiplies the player's cost, with the same fractional
+            # carry as FightSim.kt so 0.6x really saves stamina.
+            # The mirror emits no lines, so there is no GASSED line
+            # here — the gassed effect is in the maths above.
+            if round_plan is not None:
+                raw = 1.0 * plan_stam + p_stam_cost_carry
+                cost = int(raw)
+                p_stam_cost_carry = raw - cost
+                p_stam = max(5, p_stam - cost)
+            else:
+                p_stam = max(5, p_stam - 1)
+            o_stam = max(5, o_stam - 1)
         # ---- round scoring (mirror of FightSim.kt) ----
         if new_model:
             rw, cards = score_round_new(p_dmg, o_dmg, p_kds, o_kds,
